@@ -3,3 +3,4 @@ obj/
 *.log
 *.zip
 .vs/
+HostTools/settings.lua

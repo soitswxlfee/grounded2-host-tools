@@ -1,38 +1,69 @@
--- Grounded 2 Host Tools: an in-game host menu.
--- F7 opens/closes. Q/E switch tabs. Up/Down select, Left/Right change values,
--- Enter runs, Backspace goes back, Esc closes. The mouse works too (hover + click).
+-- HIVEMIND: a premium host menu for Grounded 2 (UE4SS Lua mod).
+--
+-- F7 opens/closes. Q/E switch sections. Up/Down select, Left/Right change values,
+-- Enter runs, Backspace goes back, Esc closes, F favourites an item or buff.
+-- Mouse: hover to select, click to run, wheel to scroll.
 local U = require("util")
+local S = require("store")
 local G = require("game")
+local D = require("data")
 local UI = require("ui")
 
-local VERSION = "0.3.0"
+local VERSION = "1.0.0"
+
+------------------------------------------------------------------------
+-- State
+------------------------------------------------------------------------
 
 local open = false
 local tab = 1
-local stack = {}          -- pages within the current tab: { page, args, sel }
-local status, statusOk, statusUntil = "", true, 0
-local giveQty = 1
-local timeHour = 12
-local timeSpeed = 1.0
-local meFlags = {}
-local QTYS = { 1, 5, 10, 25, 50, 100, 250, 999 }
-local setOpen -- forward-declared
+local stack = {}            -- pages in the current section: { page, args, sel, query, typing }
+local capture = nil         -- hotkey action id waiting for a key press
+local view = { first = 1, top = nil }
 
-local function setStatus(ok, msg)
-    status, statusOk, statusUntil = tostring(msg or ""), ok ~= false, os.clock() + 4
-end
+local V = {                 -- values the number rows step through
+    qty = 1, mode = "Give", spawnCount = 1, tier = 1, hour = 12, timeSpeed = 1, slomo = 1,
+    speed = 1, month = 6, day = 15, arach = 0, omni = 1, enh = 1, clean = 1000, heat = 100,
+    upgrade = 10, science = 1000,
+}
+local LISTS = {
+    qty = { 1, 5, 10, 25, 50, 100, 250, 999 },
+    spawnCount = { 1, 2, 3, 5, 10 },
+    tier = { 1, 2, 3 },
+    timeSpeed = { 0, 0.25, 0.5, 1, 2, 5, 10, 30, 60 },
+    slomo = { 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3 },
+    speed = { 0.5, 1, 1.5, 2, 3, 5 },
+    arach = { 0, 1, 2, 3 },
+    omni = { 1, 2, 3, 4, 5 },
+    enh = { 0, 1, 2, 3, 4, 5 },
+    clean = { 500, 1000, 2500, 5000 },
+    heat = { 25, 50, 100, 250, 500 },
+    upgrade = { 1, 5, 10, 50 },
+    science = { 100, 500, 1000, 5000, 25000 },
+    scale = { 0.8, 0.9, 1.0, 1.1, 1.2, 1.35, 1.5 },
+}
+local meFlags = {}          -- cheat-manager switches on me: fly, ghost, spectator, ...
+local remembered = nil      -- pawn address the remembered switches were applied to
+
+local function toast(ok, msg) UI.toast(tostring(msg or ""), ok ~= false) end
 
 local function run(fn)
     local ok, a, b = pcall(fn)
-    if not ok then setStatus(false, "Error: " .. tostring(a)); U.log("%s", tostring(a)); return end
-    if a ~= nil then setStatus(a, b) end
+    if not ok then
+        local msg = tostring(a):gsub("^.-:%d+: ", "")
+        toast(false, msg)
+        U.log("%s", tostring(a))
+        return
+    end
+    if a ~= nil then toast(a, b) end
 end
 
 ------------------------------------------------------------------------
--- Item helpers. Kinds: heading, action, page, toggle, number, info.
+-- Row builders. Kinds: heading, action, page, toggle, number, info, search.
 ------------------------------------------------------------------------
 
 local function H(label) return { kind = "heading", label = label } end
+local function info(label, value) return { kind = "info", label = label, value = value } end
 
 local function host(item)
     if not G.isHost() then item.disabled = true end
@@ -50,30 +81,84 @@ local function cheat(label, name, ...)
     return act(label, function() return G.cheat(name, table.unpack(a)) end)
 end
 
+local function page(label, fn, args, value)
+    return { kind = "page", label = label, page = fn, args = args or {}, value = value }
+end
+
+-- Number row bound to V[key], stepping through LISTS[key] (or a custom step).
+local function num(label, key, fmt, step)
+    return { kind = "number", label = label,
+        get = function() return string.format(fmt or "%s", tostring(V[key])) end,
+        step = step or function(d) V[key] = U.cycle(LISTS[key], V[key], d) end }
+end
+
+local function toggle(label, get, set)
+    return host({ kind = "toggle", label = label, get = get, set = set })
+end
+
+local function search(top)
+    return { kind = "search", label = "Search", value = top and top.query or "", typing = top and top.typing }
+end
+
+------------------------------------------------------------------------
+-- Player switch helpers
+------------------------------------------------------------------------
+
+local function me() return G.localPC() end
+local function myName() local pc = me(); return pc and G.playerName(pc) or "" end
+
+local function rememberMine()
+    if not S.get("remember") then return end
+    local n = myName()
+    S.data.me = {
+        god = G.flag(n, "god"), food = G.flag(n, "food"), stamina = G.flag(n, "stamina"),
+    }
+    S.save()
+end
+
+local function playerFlag(name, label, key)
+    return toggle(label, function() return G.flag(name, key) end, function(v)
+        local p = G.findPlayer(name)
+        if not p then return false, "Player left" end
+        local ok, msg = G.setFlag(p.pc, key, v)
+        if p.isLocal then rememberMine() end
+        return ok, msg
+    end)
+end
+
+local function meCheatToggle(label, key, onFn, offFn, onArgs, offArgs)
+    return toggle(label, function() return meFlags[key] == true end, function(v)
+        meFlags[key] = v
+        if v then return G.cheat(onFn, table.unpack(onArgs or {})) end
+        return G.cheat(offFn, table.unpack(offArgs or {}))
+    end)
+end
+
 ------------------------------------------------------------------------
 -- Pages
 ------------------------------------------------------------------------
 
 local Pages = {}
 
+-- Players --------------------------------------------------------------
+
 function Pages.players()
     local items = { H("In this game") }
     for _, p in ipairs(G.players()) do
         local tags = {}
-        if G.flag(p.name, "god") then tags[#tags + 1] = "god" end
-        if G.flag(p.name, "frozen") then tags[#tags + 1] = "frozen" end
-        if G.flag(p.name, "food") then tags[#tags + 1] = "fed" end
-        if G.flag(p.name, "stamina") then tags[#tags + 1] = "stamina" end
-        items[#items + 1] = { kind = "page", label = p.name .. (p.isLocal and "  (you)" or ""),
-            value = #tags > 0 and table.concat(tags, " ") or nil, page = Pages.player, args = { p.name } }
+        for _, k in ipairs({ "god", "frozen", "food", "stamina" }) do
+            if G.flag(p.name, k) then tags[#tags + 1] = k end
+        end
+        items[#items + 1] = page(p.name .. (p.isLocal and "  (you)" or ""), Pages.player, { p.name },
+            #tags > 0 and table.concat(tags, "  ") or nil)
     end
-    if #items == 1 then items[2] = { kind = "info", label = "No players yet. Load into a world first." } end
+    if #items == 1 then items[2] = info("No players yet. Load into a world first.") end
     return { title = "Players", items = items }
 end
 
 function Pages.player(name)
     local p = G.findPlayer(name)
-    if not p then return { title = name, items = { { kind = "info", label = "That player has left the game." } } } end
+    if not p then return { title = name, items = { info("That player has left the game.") } } end
     local function with(fn, ...)
         local a = { ... }
         return function()
@@ -82,75 +167,119 @@ function Pages.player(name)
             return fn(q.pc, table.unpack(a))
         end
     end
-    local function flag(label, key, setter)
-        return host({ kind = "toggle", label = label, get = function() return G.flag(name, key) end,
-            set = function(v) return with(setter or function(pc, on) return G.setFlag(pc, key, on) end, v)() end })
-    end
     local items = {
         H("Protect"),
-        flag("God mode", "god"),
-        flag("No hunger or thirst", "food"),
-        flag("Infinite stamina", "stamina"),
+        playerFlag(name, "God mode", "god"),
+        playerFlag(name, "No hunger or thirst", "food"),
+        playerFlag(name, "Infinite stamina", "stamina"),
         act("Heal fully", with(G.heal)),
         act("Revive", with(G.revive)),
         H("Give"),
-        host({ kind = "page", label = "Give items", page = Pages.giveCats, args = { name } }),
+        host(page("Give items", Pages.items, { name })),
+        host(page("Give buffs", Pages.buffs, { name })),
     }
     if not p.isLocal then
-        local more = {
+        for _, it in ipairs({
             H("Move"),
-            { kind = "action", label = "Teleport to them", run = with(G.teleportTo) },
-            act("Bring them to me", with(G.bring)),
-            flag("Freeze in place", "frozen", function(pc, on) return G.setFrozen(pc, on) end),
+            { kind = "action", label = "Teleport to them", run = with(G.teleportTo), verb = "GO" },
+            act("Bring them to me", with(G.bring), { verb = "GO" }),
+            playerFlag(name, "Freeze in place", "frozen"),
             act("Launch into the air", with(G.launch)),
             H("Troll"),
             act("Hurt (25%)", with(G.hurt, 0.25)),
             act("Starve and dehydrate", with(G.starve)),
             act("Clear inventory", with(G.clearInventory), { danger = true }),
             act("Kill", with(G.kill), { danger = true }),
-            act("Kick from game", with(G.kick), { danger = true }),
-        }
-        for _, it in ipairs(more) do items[#items + 1] = it end
+            act("Kick from game", with(G.kick), { danger = true, verb = "KICK" }),
+        }) do items[#items + 1] = it end
     end
     return { title = name, items = items }
 end
 
-local function qtyItem()
-    return { kind = "number", label = "Quantity", get = function() return tostring(giveQty) end,
-        step = function(d)
-            local idx = 1
-            for i, q in ipairs(QTYS) do if q == giveQty then idx = i end end
-            giveQty = QTYS[U.clamp(idx + d, 1, #QTYS)]
-        end }
+-- Me -------------------------------------------------------------------
+
+function Pages.me()
+    local n = myName()
+    return { title = "Me", items = {
+        H("Survival"),
+        playerFlag(n, "God mode", "god"),
+        playerFlag(n, "No hunger or thirst", "food"),
+        playerFlag(n, "Infinite stamina", "stamina"),
+        cheat("Full restore", "FullRestore"),
+        meCheatToggle("Hunger and thirst can't kill", "noStarveKill", "SetHungerThirstKill", "SetHungerThirstKill", { false }, { true }),
+        meCheatToggle("Ignore body temperature", "noTemp", "ChangeBodyTemperatureUpdate", "ChangeBodyTemperatureUpdate", { false }, { true }),
+        meCheatToggle("Wide interaction range", "wide", "SetWideInteraction", "SetWideInteraction", { true }, { false }),
+        H("Movement"),
+        meCheatToggle("Fly", "fly", "Fly", "Walk"),
+        meCheatToggle("Ghost (through walls)", "ghost", "Ghost", "Walk"),
+        num("Move speed", "speed", "x%s"),
+        act("Apply move speed", function() return G.cheat("SetMaxGroundSpeedModifier", V.speed + 0.0) end),
+        page("Saved spots", Pages.spots, {}, tostring(#S.get("spots"))),
+        H("Gear and combat"),
+        cheat("One-hit kills (switch)", "InfiniteDamage"),
+        num("Omni-tool tier", "omni"),
+        act("Apply omni-tool tier", function() return G.cheat("SetOmniToolTier", V.omni) end),
+        num("Gear enhancement level", "enh"),
+        act("Apply enhancement level", function() return G.cheat("SetBaseEnhancementLevel", V.enh) end),
+        cheat("Tame nearest creature", "TameNearest"),
+        H("Camera"),
+        meCheatToggle("Free camera (spectator)", "spectator", "TogglePlayerSpectatorMode", "TogglePlayerSpectatorMode"),
+        meCheatToggle("Hide game HUD", "hud", "ToggleHUD", "ToggleHUD"),
+        meCheatToggle("No camera shake", "shake", "ToggleCameraShake", "ToggleCameraShake"),
+    } }
 end
 
-function Pages.giveCats(target)
-    local who = target == "__me" and "you" or target
-    local items = { H("Giving to " .. who), qtyItem(), H("Categories") }
-    for _, cat in ipairs(G.loadItems()) do
-        items[#items + 1] = { kind = "page", label = cat.name, value = tostring(#cat.rows), page = Pages.giveItems, args = { target, cat } }
+function Pages.spots()
+    local items = {
+        H("Positions"),
+        act("Save where I'm standing", function()
+            local l = G.myLocation()
+            if not l then return false, "No character" end
+            local spots = S.get("spots")
+            local name = string.format("Spot %d", #spots + 1)
+            spots[#spots + 1] = { name = name, X = l.X, Y = l.Y, Z = l.Z }
+            S.save()
+            return true, "Saved " .. name
+        end, { verb = "SAVE" }),
+    }
+    for i, s in ipairs(S.get("spots")) do
+        items[#items + 1] = page(s.name, Pages.spot, { i }, string.format("%.0f, %.0f", s.X / 100, s.Y / 100))
     end
-    return { title = "Items", items = items }
+    return { title = "Saved spots", items = items }
 end
 
-function Pages.giveItems(target, cat)
-    local items = { qtyItem(), H(cat.name) }
-    for _, row in ipairs(cat.rows) do
-        items[#items + 1] = act(row, function()
-            local pc
-            if target == "__me" then pc = G.localPC() else local p = G.findPlayer(target); pc = p and p.pc end
-            if not pc then return false, "Player not found" end
-            return G.giveItem(pc, cat, row, giveQty)
-        end)
-    end
-    return { title = cat.name, items = items }
+function Pages.spot(i)
+    local s = S.get("spots")[i]
+    if not s then return { title = "Spot", items = { info("This spot was deleted.") } } end
+    return { title = s.name, items = {
+        H("Spot"),
+        act("Teleport here", function() return G.teleportMe(s) end, { verb = "GO" }),
+        act("Teleport everyone here", function()
+            local n = 0
+            for _, p in ipairs(G.players()) do
+                local pawn = G.pawn(p.pc)
+                if pawn then pawn:K2_TeleportTo({ X = s.X, Y = s.Y, Z = s.Z }, { Pitch = 0.0, Yaw = 0.0, Roll = 0.0 }); n = n + 1 end
+            end
+            return true, string.format("Moved %d players", n)
+        end, { verb = "GO" }),
+        act("Delete spot", function()
+            table.remove(S.get("spots"), i)
+            S.save()
+            stack[#stack] = nil
+            return true, "Deleted " .. s.name
+        end, { danger = true, verb = "DELETE" }),
+    } }
 end
+
+-- Party ----------------------------------------------------------------
 
 function Pages.party()
     local function all(fn, verb)
         return function()
             local n = 0
-            for _, p in ipairs(G.players()) do if fn(p.pc) then n = n + 1 end end
+            for _, p in ipairs(G.players()) do
+                if pcall(fn, p.pc) then n = n + 1 end
+            end
             return true, string.format("%s %d players", verb, n)
         end
     end
@@ -161,36 +290,272 @@ function Pages.party()
         act("Revive everyone", all(G.revive, "Revived")),
         act("God mode on for everyone", all(function(pc) return G.setFlag(pc, "god", true) end, "God mode on for")),
         act("God mode off for everyone", all(function(pc) return G.setFlag(pc, "god", false) end, "God mode off for")),
+        act("Unfreeze everyone", all(function(pc) return G.setFlag(pc, "frozen", false) end, "Unfroze")),
         H("Progress"),
         cheat("Recover dropped backpacks", "RecoverBackpacks"),
         cheat("Complete active party quests", "CompleteActivePartyQuests", false),
+        num("Party upgrade points", "upgrade", "+%s"),
+        act("Add party upgrade points", function() return G.cheat("AddPartyUpgradePoints", V.upgrade) end),
         cheat("Repair all items", "RepairAllItems"),
     } }
 end
 
+-- Spawn ----------------------------------------------------------------
+
+local MOUNTS = {
+    { "Red soldier ant", "SpawnAndMountRedSoldierAnt" },
+    { "Black soldier ant", "SpawnAndMountBlackSoldierAnt" },
+    { "Ladybug", "SpawnAndMountLadybug" },
+    { "Orb weaver", "SpawnAndMountOrbweaver" },
+    { "Diving bell spider", "SpawnAndMountDivingBellSpider" },
+    { "Potato bug", "SpawnAndMountPotatoBug" },
+    { "Toe biter", "SpawnAndMountToeBiter" },
+}
+
+function Pages.spawn()
+    local items = {
+        H("Creatures"),
+        num("How many", "spawnCount"),
+        page("Spawn a creature", Pages.creatures),
+        cheat("Spawn a bird", "SpawnBird", true),
+        H("Ride"),
+        num("Mount tier", "tier"),
+    }
+    for _, m in ipairs(MOUNTS) do
+        items[#items + 1] = act("Spawn and ride " .. m[1], function() return G.cheat(m[2], V.tier) end, { verb = "RIDE" })
+    end
+    for _, it in ipairs({
+        H("Mounts and buggies"),
+        cheat("Revive my mount", "ReviveMount"),
+        cheat("Refill mount ammo", "FullRefillMountAmmoHolder"),
+        meCheatToggle("Buggy god mode", "buggyGod", "ToggleBuggyGod", "ToggleBuggyGod"),
+        num("Buggy upgrade points", "upgrade", "+%s"),
+        act("Add buggy upgrade points", function() return G.cheat("AddBuggyUpgradePoints", V.upgrade) end),
+        H("Raids"),
+        cheat("Warn of an incoming raid", "ForceTriggerPlayerWaveWarning", 2),
+        cheat("Clear raid cooldown", "ClearWaveCooldown"),
+        num("Threat to add", "heat", "+%s"),
+        act("Add party threat", function() return G.cheat("AddPartyHeat", V.heat + 0.0, 0) end),
+        cheat("Reset party threat", "ResetPartyHeat"),
+        cheat("End current raid", "ForceEndWave"),
+        H("Clear out"),
+        cheat("Kill all spawned creatures", "KillAllSpawnedCreatures"),
+        cheat("Remove half of all creatures", "DestroyCreaturesHalf"),
+    }) do items[#items + 1] = it end
+    return { title = "Spawn", items = items }
+end
+
+function Pages.creatures()
+    local top = stack[#stack]
+    local q = top and top.query or ""
+    local items = { search(top), num("How many", "spawnCount"), H("Loaded creatures") }
+    local list = D.creatureClasses()
+    local n = 0
+    for _, c in ipairs(list) do
+        if U.matches(c.name, q) then
+            items[#items + 1] = act(c.name, function() return G.spawnCreature(c, V.spawnCount) end, { verb = "SPAWN" })
+            n = n + 1
+        end
+    end
+    if n == 0 then items[#items + 1] = info(#list == 0 and "No creature types loaded yet. Explore a bit, then come back." or "No matches.") end
+    return { title = "Creatures", items = items }
+end
+
+-- Items and buffs -------------------------------------------------------
+
+local function favKey(kind, cat, row) return kind .. ":" .. cat.name .. ":" .. row end
+local function isFav(kind, cat, row) return S.get("favourites")[favKey(kind, cat, row)] == true end
+
+local function targetPC(target)
+    if target == "__me" or target == nil then return me() end
+    local p = G.findPlayer(target)
+    return p and p.pc
+end
+
+local function itemRow(target, cat, row, showCat)
+    local it = act(U.pretty(row), function()
+        local pc = targetPC(target)
+        if not pc then return false, "Player not found" end
+        if V.mode == "Drop" then return G.dropItem(pc, cat, row, V.qty) end
+        return G.giveItem(pc, cat, row, V.qty)
+    end, { verb = V.mode == "Drop" and "DROP" or "GIVE" })
+    it.fav = isFav("item", cat, row)
+    it.favKey = favKey("item", cat, row)
+    if showCat then it.value = cat.name end
+    return it
+end
+
+local function buffRow(target, cat, row, showCat)
+    local it = act(U.pretty(row), function()
+        local pc = targetPC(target)
+        if not pc then return false, "Player not found" end
+        return G.buff(pc, cat, row)
+    end, { verb = "APPLY" })
+    it.fav = isFav("buff", cat, row)
+    it.favKey = favKey("buff", cat, row)
+    if showCat then it.value = cat.name end
+    return it
+end
+
+local function favourites(kind, cats, rowFn, target)
+    local out = {}
+    for key in pairs(S.get("favourites")) do
+        local k, catName, row = key:match("^(%a+):(.-):(.+)$")
+        if k == kind then
+            local cat = D.findCat(cats, catName)
+            if cat then out[#out + 1] = rowFn(target, cat, row, true) end
+        end
+    end
+    table.sort(out, function(a, b) return a.label < b.label end)
+    return out
+end
+
+function Pages.items(target)
+    target = target or "__me"
+    local top = stack[#stack]
+    local q = top and top.query or ""
+    local cats = D.items()
+    local who = target == "__me" and "you" or target
+    local items = {
+        search(top),
+        num("Quantity", "qty"),
+        { kind = "number", label = "Mode", get = function() return V.mode end,
+            step = function() V.mode = V.mode == "Give" and "Drop" or "Give" end },
+    }
+    if q ~= "" then
+        items[#items + 1] = H("Results")
+        local res = D.search(cats, q, 150)
+        for _, r in ipairs(res) do items[#items + 1] = itemRow(target, r.cat, r.row, true) end
+        if #res == 0 then items[#items + 1] = info("No items match \"" .. q .. "\"") end
+    else
+        local favs = favourites("item", cats, itemRow, target)
+        if #favs > 0 then
+            items[#items + 1] = H("Favourites")
+            for _, f in ipairs(favs) do items[#items + 1] = f end
+        end
+        items[#items + 1] = H("Categories")
+        for _, cat in ipairs(cats) do
+            items[#items + 1] = page(cat.name, Pages.itemCat, { target, cat }, tostring(#cat.rows))
+        end
+    end
+    return { title = "Items", crumb = "Giving to " .. who, items = items }
+end
+
+function Pages.itemCat(target, cat)
+    local items = {
+        num("Quantity", "qty"),
+        { kind = "number", label = "Mode", get = function() return V.mode end,
+            step = function() V.mode = V.mode == "Give" and "Drop" or "Give" end },
+        H(cat.name),
+    }
+    for _, row in ipairs(cat.rows) do items[#items + 1] = itemRow(target, cat, row) end
+    return { title = cat.name, items = items }
+end
+
+function Pages.buffs(target)
+    target = target or "__me"
+    local top = stack[#stack]
+    local q = top and top.query or ""
+    local cats = D.buffs()
+    local who = target == "__me" and "you" or target
+    local items = { search(top) }
+    if target == "__me" then items[#items + 1] = page("Apply to another player", Pages.buffTarget) end
+    if q ~= "" then
+        items[#items + 1] = H("Results")
+        local res = D.search(cats, q, 150)
+        for _, r in ipairs(res) do items[#items + 1] = buffRow(target, r.cat, r.row, true) end
+        if #res == 0 then items[#items + 1] = info("No effects match \"" .. q .. "\"") end
+    else
+        local favs = favourites("buff", cats, buffRow, target)
+        if #favs > 0 then
+            items[#items + 1] = H("Favourites")
+            for _, f in ipairs(favs) do items[#items + 1] = f end
+        end
+        items[#items + 1] = H("Effect groups")
+        for _, cat in ipairs(cats) do
+            items[#items + 1] = page(cat.name, Pages.buffCat, { target, cat }, tostring(#cat.rows))
+        end
+    end
+    return { title = "Buffs", crumb = "Applying to " .. who .. ". Tip: search for smoothie, mutation or trinket.", items = items }
+end
+
+function Pages.buffTarget()
+    local items = { H("Choose a player") }
+    for _, p in ipairs(G.players()) do
+        items[#items + 1] = page(p.name .. (p.isLocal and "  (you)" or ""), Pages.buffs, { p.isLocal and "__me" or p.name })
+    end
+    return { title = "Apply buffs to", items = items }
+end
+
+function Pages.buffCat(target, cat)
+    local items = { H(cat.name) }
+    for _, row in ipairs(cat.rows) do items[#items + 1] = buffRow(target, cat, row) end
+    return { title = cat.name, items = items }
+end
+
+-- World ----------------------------------------------------------------
+
 function Pages.world()
     return { title = "World", items = {
         H("Time"),
-        { kind = "number", label = "Hour", get = function() return string.format("%02d:00", timeHour) end,
-            step = function(d) timeHour = (timeHour + d) % 24 end },
-        act("Set time to that hour", function() return G.cheat("SetTime", timeHour, false) end),
-        act("Set and lock time", function() return G.cheat("SetTime", timeHour, true) end),
-        { kind = "number", label = "Time speed", get = function() return string.format("x%g", timeSpeed) end,
-            step = function(d)
-                local v = { 0, 0.25, 0.5, 1, 2, 5, 10, 30, 60 }
-                local idx = 4
-                for i, s in ipairs(v) do if s == timeSpeed then idx = i end end
-                timeSpeed = v[U.clamp(idx + d, 1, #v)]
-            end },
-        act("Apply time speed", function() return G.cheat("TimeSpeed", timeSpeed) end),
+        num("Hour", "hour", "%s:00", function(d) V.hour = (V.hour + d) % 24 end),
+        act("Set the time", function() return G.cheat("SetTime", V.hour, false) end),
+        act("Set and lock the time", function() return G.cheat("SetTime", V.hour, true) end),
+        num("Time speed", "timeSpeed", "x%s"),
+        act("Apply time speed", function() return G.cheat("TimeSpeed", V.timeSpeed + 0.0) end),
         cheat("Skip 6 hours", "AdvanceTimeByHours", 6),
-        H("World"),
-        cheat("Kill all spawned creatures", "KillAllSpawnedCreatures"),
+        num("Slow motion", "slomo", "x%s"),
+        act("Apply slow motion", function() return G.cheat("Slomo", V.slomo + 0.0) end),
+        H("Calendar"),
+        num("Month", "month", "%s", function(d) V.month = ((V.month - 1 + d) % 12) + 1 end),
+        act("Set month (seasonal content)", function() return G.cheat("SetMonthOfYearOverride", V.month) end),
+        num("Day", "day", "%s", function(d) V.day = ((V.day - 1 + d) % 31) + 1 end),
+        act("Set day (holiday content)", function() return G.cheat("SetDayOfMonthOverride", V.day) end),
+        H("Landscape"),
         cheat("Respawn foliage and resources", "ForceRespawnFoliage"),
-        cheat("End current wave or raid", "ForceEndWave"),
-        cheat("Reveal whole map", "RevealMapFogOfWar"),
+        num("Clean-up radius", "clean", "%s cm"),
+        act("Clear grass and debris around me", function() return G.cheat("Clean", V.clean + 0.0) end),
+        cheat("Reveal the whole map", "RevealMapFogOfWar"),
+        H("Comfort"),
+        num("Arachnophobia safe mode", "arach", "level %s"),
+        act("Apply arachnophobia level", function() return G.cheat("SetArachnophobiaSafeMode", V.arach) end),
     } }
 end
+
+-- Quests ---------------------------------------------------------------
+
+function Pages.quests()
+    local top = stack[#stack]
+    local q = top and top.query or ""
+    local items = {
+        search(top),
+        H("Active quests"),
+        cheat("Complete active party quests", "CompleteActivePartyQuests", false),
+        cheat("Complete my active quests", "CompleteActiveClientQuests", false),
+        cheat("End all conversations", "EndAllConversations"),
+        cheat("Reset conversations", "ResetConversations"),
+        H("All quests"),
+    }
+    local n = 0
+    for _, name in ipairs(D.quests()) do
+        if U.matches(name, q) or U.matches(U.pretty(name), q) then
+            items[#items + 1] = page(U.pretty(name), Pages.quest, { name })
+            n = n + 1
+        end
+    end
+    if n == 0 then items[#items + 1] = info("No quests match.") end
+    return { title = "Quests", items = items }
+end
+
+function Pages.quest(name)
+    return { title = U.pretty(name), crumb = name, items = {
+        H("Quest"),
+        act("Start this quest", function() return G.cheat("StartQuest", name) end, { verb = "START" }),
+        act("Complete this quest", function() return G.cheat("CompleteQuest", name) end, { verb = "DONE" }),
+    } }
+end
+
+-- Unlocks --------------------------------------------------------------
 
 function Pages.unlocks()
     return { title = "Unlocks", items = {
@@ -203,94 +568,217 @@ function Pages.unlocks()
         cheat("Unlock all perks", "UnlockAllPerks"),
         cheat("Unlock all key items", "UnlockAllKeyItems"),
         cheat("Discover all points of interest", "UnlockAllPOIs"),
-        cheat("Add 1000 science", "AddScience", 1000),
-        cheat("Add 10 personal upgrade points", "AddPersonalUpgradePoints", 10),
-        cheat("Add 10 party upgrade points", "AddPartyUpgradePoints", 10),
+        cheat("Unlock the abyss map", "UnlockAbyssMap"),
+        cheat("Unlock map markers", "UnlockMapMarkersUI"),
+        cheat("Unlock all colour themes", "UnlockAllColorThemes"),
+        num("Science", "science", "+%s"),
+        act("Add science", function() return G.cheat("AddScience", V.science) end),
+        num("Personal upgrade points", "upgrade", "+%s"),
+        act("Add personal upgrade points", function() return G.cheat("AddPersonalUpgradePoints", V.upgrade) end),
+        H("Base"),
         cheat("Build all placed blueprints", "BuildAllBuildings"),
     } }
 end
 
-function Pages.me()
-    local me = G.localPC()
-    local myName = me and G.playerName(me) or ""
-    local function tog(label, key, onFn, offFn)
-        return host({ kind = "toggle", label = label, get = function() return meFlags[key] == true end,
-            set = function(v) meFlags[key] = v; return G.cheat(v and onFn or offFn) end })
-    end
-    local function flag(label, key)
-        return host({ kind = "toggle", label = label, get = function() return G.flag(myName, key) end,
-            set = function(v) local pc = G.localPC(); if not pc then return false, "No player" end; return G.setFlag(pc, key, v) end })
-    end
-    return { title = "Me", items = {
-        H("Survival"),
-        flag("God mode", "god"),
-        flag("No hunger or thirst", "food"),
-        flag("Infinite stamina", "stamina"),
-        cheat("Full restore", "FullRestore"),
-        H("Movement"),
-        tog("Fly", "fly", "Fly", "Walk"),
-        tog("Ghost (through walls)", "ghost", "Ghost", "Walk"),
-        H("Combat and pets"),
-        cheat("One-hit kills (toggle)", "InfiniteDamage"),
-        cheat("Tame nearest creature", "TameNearest"),
-        host({ kind = "page", label = "Give myself items", page = Pages.giveCats, args = { "__me" } }),
-        H("Display"),
-        { kind = "action", label = "Toggle game HUD", run = function() return G.cheat("ToggleHUD") end },
+-- Settings -------------------------------------------------------------
+
+local HOTKEY_ACTIONS -- defined below (needs Pages)
+
+function Pages.settings()
+    return { title = "Settings", items = {
+        H("Appearance"),
+        { kind = "number", label = "Accent colour", get = function() return S.get("theme") end,
+            step = function(d)
+                S.set("theme", U.cycle(UI.THEMES, S.get("theme"), d))
+                UI.applyTheme(S.get("theme"))
+                UI.destroy(); UI.show(true, me())
+            end },
+        { kind = "number", label = "Menu size", get = function() return string.format("%d%%", math.floor(S.get("scale") * 100 + 0.5)) end,
+            step = function(d) S.set("scale", U.cycle(LISTS.scale, S.get("scale"), d)); UI.setScale() end },
+        { kind = "toggle", label = "Animations", get = function() return S.get("animations") end,
+            set = function(v) S.set("animations", v); return true, "Animations " .. (v and "on" or "off") end },
+        H("Player ESP"),
+        { kind = "toggle", label = "Show other players through walls", get = function() return S.get("esp") end,
+            set = function(v) S.set("esp", v); if not v then UI.hideESP() end; return true, "ESP " .. (v and "on" or "off") end },
+        { kind = "toggle", label = "Show distance", get = function() return S.get("espDistance") end,
+            set = function(v) S.set("espDistance", v) end },
+        { kind = "toggle", label = "Show health bar", get = function() return S.get("espHealth") end,
+            set = function(v) S.set("espHealth", v) end },
+        H("Shortcuts"),
+        page("Hotkeys", Pages.hotkeys),
+        page("Profiles", Pages.profiles, {}, tostring((function() local n = 0; for _ in pairs(S.get("profiles")) do n = n + 1 end; return n end)())),
+        { kind = "toggle", label = "Remember my switches after a restart", get = function() return S.get("remember") end,
+            set = function(v) S.set("remember", v); if v then rememberMine() end end },
+        H("About"),
+        info("HIVEMIND", "v" .. VERSION),
+        info("Settings file", "HostTools/settings.lua"),
+        { kind = "action", label = "Reset all settings", danger = true, verb = "RESET",
+            run = function() S.reset(); UI.applyTheme(S.get("theme")); UI.destroy(); UI.show(true, me()); return true, "Settings reset" end },
     } }
 end
 
+function Pages.hotkeys()
+    local items = { H(capture and "Press a key now (Esc cancels, Backspace clears)" or "Select an action, press Enter, then press a key") }
+    for _, a in ipairs(HOTKEY_ACTIONS) do
+        local key = S.get("hotkeys")[a.id]
+        local value = capture == a.id and "PRESS A KEY" or (key and key:gsub("_", " ") or "none")
+        items[#items + 1] = { kind = "action", label = a.label, value = value, verb = capture == a.id and "PRESS A KEY" or "BIND",
+            run = function() capture = a.id end, hotkeyId = a.id }
+    end
+    return { title = "Hotkeys", crumb = "Hotkeys work while the menu is closed.", items = items }
+end
+
+local function profileSnapshot()
+    local n = myName()
+    return {
+        god = G.flag(n, "god"), food = G.flag(n, "food"), stamina = G.flag(n, "stamina"),
+        fly = meFlags.fly, ghost = meFlags.ghost, speed = V.speed, esp = S.get("esp"),
+    }
+end
+
+local function applyProfile(p)
+    local pc = me()
+    if not pc then return false, "No player" end
+    for _, k in ipairs({ "god", "food", "stamina" }) do G.setFlag(pc, k, p[k] == true) end
+    if (p.fly == true) ~= (meFlags.fly == true) then meFlags.fly = p.fly; G.cheat(p.fly and "Fly" or "Walk") end
+    if (p.ghost == true) ~= (meFlags.ghost == true) then meFlags.ghost = p.ghost; G.cheat(p.ghost and "Ghost" or "Walk") end
+    if p.speed then V.speed = p.speed; G.cheat("SetMaxGroundSpeedModifier", V.speed + 0.0) end
+    S.set("esp", p.esp == true)
+    rememberMine()
+    return true, "Profile loaded"
+end
+
+function Pages.profiles()
+    local profs = S.get("profiles")
+    local items = {
+        H("Profiles"),
+        act("Save my current switches as a new profile", function()
+            local n = 1
+            while profs["Profile " .. n] do n = n + 1 end
+            profs["Profile " .. n] = profileSnapshot()
+            S.save()
+            return true, "Saved Profile " .. n
+        end, { verb = "SAVE" }),
+        H("Saved"),
+    }
+    local names = {}
+    for k in pairs(profs) do names[#names + 1] = k end
+    table.sort(names)
+    for _, k in ipairs(names) do items[#items + 1] = page(k, Pages.profile, { k }) end
+    if #names == 0 then items[#items + 1] = info("No profiles yet.") end
+    return { title = "Profiles", items = items }
+end
+
+function Pages.profile(name)
+    local p = S.get("profiles")[name]
+    if not p then return { title = name, items = { info("Deleted.") } } end
+    local on = {}
+    for _, k in ipairs({ "god", "food", "stamina", "fly", "ghost", "esp" }) do if p[k] then on[#on + 1] = k end end
+    return { title = name, crumb = #on > 0 and ("On: " .. table.concat(on, ", ")) or "Everything off", items = {
+        H("Profile"),
+        act("Load", function() return applyProfile(p) end, { verb = "LOAD" }),
+        act("Overwrite with my current switches", function() S.get("profiles")[name] = profileSnapshot(); S.save(); return true, "Updated " .. name end, { verb = "SAVE" }),
+        act("Delete", function() S.get("profiles")[name] = nil; S.save(); stack[#stack] = nil; return true, "Deleted " .. name end, { danger = true, verb = "DELETE" }),
+    } }
+end
+
+-- Hotkey actions -------------------------------------------------------
+
+local function flipMine(key)
+    local pc = me()
+    if not pc then return false, "No player" end
+    local ok, msg = G.setFlag(pc, key, not G.flag(myName(), key))
+    rememberMine()
+    return ok, msg
+end
+
+local function flipCheat(key, onFn, offFn)
+    meFlags[key] = not meFlags[key]
+    return G.cheat(meFlags[key] and onFn or offFn)
+end
+
+HOTKEY_ACTIONS = {
+    { id = "god", label = "God mode (me)", run = function() return flipMine("god") end },
+    { id = "food", label = "No hunger or thirst (me)", run = function() return flipMine("food") end },
+    { id = "stamina", label = "Infinite stamina (me)", run = function() return flipMine("stamina") end },
+    { id = "fly", label = "Fly", run = function() return flipCheat("fly", "Fly", "Walk") end },
+    { id = "ghost", label = "Ghost", run = function() return flipCheat("ghost", "Ghost", "Walk") end },
+    { id = "restore", label = "Full restore", run = function() return G.cheat("FullRestore") end },
+    { id = "onehit", label = "One-hit kills", run = function() return G.cheat("InfiniteDamage") end },
+    { id = "tpall", label = "Teleport everyone to me", run = function() return G.cheat("TeleportPartyToMe") end },
+    { id = "healall", label = "Heal everyone", run = function() for _, p in ipairs(G.players()) do pcall(G.heal, p.pc) end; return true, "Healed everyone" end },
+    { id = "esp", label = "Player ESP", run = function() S.set("esp", not S.get("esp")); if not S.get("esp") then UI.hideESP() end; return true, "ESP " .. (S.get("esp") and "on" or "off") end },
+    { id = "spectator", label = "Free camera", run = function() return flipCheat("spectator", "TogglePlayerSpectatorMode", "TogglePlayerSpectatorMode") end },
+    { id = "hud", label = "Hide game HUD", run = function() return flipCheat("hud", "ToggleHUD", "ToggleHUD") end },
+    { id = "spot1", label = "Teleport to saved spot 1", run = function()
+        local s = S.get("spots")[1]
+        if not s then return false, "No saved spots" end
+        return G.teleportMe(s)
+    end },
+}
+
+------------------------------------------------------------------------
+-- Sections
+------------------------------------------------------------------------
+
 local TABS = {
-    { name = "Players", page = Pages.players },
-    { name = "Me", page = Pages.me },
-    { name = "Party", page = Pages.party },
-    { name = "World", page = Pages.world },
-    { name = "Unlocks", page = Pages.unlocks },
-    { name = "Items", page = Pages.giveCats, args = { "__me" } },
+    { name = "Players", icon = "players", page = Pages.players },
+    { name = "Me", icon = "me", page = Pages.me },
+    { name = "Party", icon = "party", page = Pages.party },
+    { name = "Spawn", icon = "spawn", page = Pages.spawn },
+    { name = "Items", icon = "items", page = Pages.items, args = { "__me" } },
+    { name = "Buffs", icon = "buffs", page = Pages.buffs, args = { "__me" } },
+    { name = "World", icon = "world", page = Pages.world },
+    { name = "Quests", icon = "quests", page = Pages.quests },
+    { name = "Unlocks", icon = "unlocks", page = Pages.unlocks },
+    { name = "Settings", icon = "settings", page = Pages.settings },
 }
 
 ------------------------------------------------------------------------
 -- Navigation
 ------------------------------------------------------------------------
 
-local view = { first = 1, page = nil } -- last rendered window, for mouse mapping
-
 local function selectable(it) return it ~= nil and it.kind ~= "heading" end
 
 local function current()
     local top = stack[#stack]
     if not top then return nil, nil end
-    local ok, page = pcall(top.page, table.unpack(top.args or {}))
+    local ok, pg = pcall(top.page, table.unpack(top.args or {}))
     if not ok then
-        U.log("page error: %s", tostring(page))
-        page = { title = "Error", items = { { kind = "info", label = tostring(page) } } }
+        U.log("page error: %s", tostring(pg))
+        pg = { title = "Something went wrong", items = { info(tostring(pg)) } }
     end
-    local n = #page.items
+    local n = #pg.items
     top.sel = U.clamp(top.sel or 1, 1, math.max(1, n))
-    if not selectable(page.items[top.sel]) then
-        for i = top.sel, n do if selectable(page.items[i]) then top.sel = i; break end end
+    if not selectable(pg.items[top.sel]) then
+        for i = top.sel, n do if selectable(pg.items[i]) then top.sel = i; break end end
     end
-    return top, page
+    return top, pg
 end
+
+local function push(p, args) stack[#stack + 1] = { page = p, args = args or {}, sel = 1, query = "" } end
 
 local function openTab(i)
     tab = ((i - 1) % #TABS) + 1
-    stack = { { page = TABS[tab].page, args = TABS[tab].args or {}, sel = 1 } }
+    capture = nil
+    stack = {}
+    push(TABS[tab].page, TABS[tab].args)
 end
 
 local function move(d)
-    local top, page = current()
+    local top, pg = current()
     if not top then return end
-    local n = #page.items
+    local n = #pg.items
     if n == 0 then return end
     local dir = d > 0 and 1 or -1
     local s = top.sel
     for _ = 1, math.abs(d) do
         local nxt = s + dir
-        while nxt >= 1 and nxt <= n and not selectable(page.items[nxt]) do nxt = nxt + dir end
+        while nxt >= 1 and nxt <= n and not selectable(pg.items[nxt]) do nxt = nxt + dir end
         if nxt < 1 or nxt > n then
-            if math.abs(d) == 1 then -- single steps wrap around
+            if math.abs(d) == 1 then
                 nxt = dir > 0 and 1 or n
-                while nxt >= 1 and nxt <= n and not selectable(page.items[nxt]) do nxt = nxt + dir end
+                while nxt >= 1 and nxt <= n and not selectable(pg.items[nxt]) do nxt = nxt + dir end
                 if nxt >= 1 and nxt <= n then s = nxt end
             end
             break
@@ -302,9 +790,12 @@ end
 
 local function activateItem(it)
     if not it or it.kind == "heading" or it.kind == "info" then return end
-    if it.disabled then setStatus(false, "Only the host can do that"); return end
+    if it.disabled then toast(false, "Only the host can do that"); return end
+    local top = stack[#stack]
     if it.kind == "page" then
-        stack[#stack + 1] = { page = it.page, args = it.args or {}, sel = 1 }
+        push(it.page, it.args)
+    elseif it.kind == "search" then
+        if top then top.typing = not top.typing end
     elseif it.kind == "action" then
         run(it.run)
     elseif it.kind == "toggle" then
@@ -315,21 +806,27 @@ local function activateItem(it)
 end
 
 local function activate()
-    local top, page = current()
-    if top then activateItem(page.items[top.sel]) end
+    local top, pg = current()
+    if top then activateItem(pg.items[top.sel]) end
 end
 
 local function change(d)
-    local top, page = current()
+    local top, pg = current()
     if not top then return end
-    local it = page.items[top.sel]
+    local it = pg.items[top.sel]
     if it and it.kind == "number" then it.step(d)
-    elseif it and it.kind == "toggle" and not it.disabled then run(function() return it.set(d > 0) end)
+    elseif it and it.kind == "toggle" and not it.disabled then
+        if it.get() ~= (d > 0) then run(function() return it.set(d > 0) end) end
     else move(d * 10) end
 end
 
 local function back()
-    if #stack > 1 then stack[#stack] = nil else setOpen(false) end
+    if #stack > 1 then stack[#stack] = nil end
+end
+
+local function typing()
+    local top = stack[#stack]
+    return open and top ~= nil and top.typing == true
 end
 
 ------------------------------------------------------------------------
@@ -338,147 +835,299 @@ end
 
 local function render()
     if not open then return end
-    local top, page = current()
+    local top, pg = current()
     if not top then return end
-    local n, visible = #page.items, UI.ROWS
-    local first = (view.page == top) and view.first or 1
+    local n, visible = #pg.items, UI.ROWS
+    local first = (view.top == top) and view.first or 1
     if top.sel < first then first = top.sel end
     if top.sel > first + visible - 1 then first = top.sel - visible + 1 end
-    if first > 1 and first == top.sel and page.items[first - 1] and page.items[first - 1].kind == "heading" then
-        first = first - 1 -- keep a section heading visible above its first row
-    end
+    if first > 1 and first == top.sel and pg.items[first - 1] and pg.items[first - 1].kind == "heading" then first = first - 1 end
     first = U.clamp(first, 1, math.max(1, n - visible + 1))
-    view.first, view.page = first, top
+    view.first, view.top = first, top
 
     local rows = {}
     for i = first, math.min(n, first + visible - 1) do
-        local it = page.items[i]
+        local it = pg.items[i]
         local value = it.value
-        if it.kind == "number" then value = "<  " .. it.get() .. "  >" end
+        if it.kind == "number" then value = "<   " .. it.get() .. "   >" end
         rows[#rows + 1] = {
-            heading = it.kind == "heading", kind = it.kind, label = it.label, value = value,
-            on = it.kind == "toggle" and it.get() or false,
+            kind = it.kind, label = it.label, value = value, verb = it.verb,
+            on = it.kind == "toggle" and it.get() == true,
             selected = i == top.sel, disabled = it.disabled, danger = it.danger,
+            fav = it.fav, typing = it.kind == "search" and top.typing,
         }
     end
 
-    local tabNames = {}
-    for i, t in ipairs(TABS) do tabNames[i] = t.name end
+    local navItems = {}
+    for i, t in ipairs(TABS) do navItems[i] = { name = t.name, icon = t.icon } end
 
     local role = "OFFLINE"
-    if G.localPC() then role = G.isHost() and "HOST" or "GUEST" end
+    if me() then role = G.isHost() and "HOST" or "GUEST" end
 
-    local st, sc
-    if os.clock() < statusUntil and status ~= "" then
-        st, sc = status, statusOk and UI.C.good or UI.C.bad
-    else
-        local crumbs = {}
-        for i, s in ipairs(stack) do
-            if i > 1 then
-                local ok, pg = pcall(s.page, table.unpack(s.args or {}))
-                crumbs[#crumbs + 1] = ok and pg.title or "?"
-            end
-        end
-        st = #crumbs > 0 and (TABS[tab].name .. "  /  " .. table.concat(crumbs, "  /  ") .. "      Backspace to go back")
-            or ("Host Tools " .. VERSION)
-        sc = UI.C.muted
+    top.title = pg.title
+    local crumbs = { TABS[tab].name }
+    for i = 2, #stack do crumbs[#crumbs + 1] = stack[i].title or "..." end
+    local crumb = pg.crumb or (#crumbs > 1 and table.concat(crumbs, "   /   ") or nil)
+    if not crumb then
+        local count = #G.players()
+        crumb = string.format("%d player%s in this game", count, count == 1 and "" or "s")
     end
 
     UI.render({
-        role = role, tabs = tabNames, tab = tab, rows = rows,
-        above = first - 1, below = math.max(0, n - (first + visible - 1)),
-        status = st, statusColor = sc,
+        role = role, version = "v" .. VERSION, nav = navItems, tab = tab,
+        title = pg.title, crumb = crumb, key = tostring(tab) .. "/" .. #stack .. "/" .. tostring(top),
+        rows = rows, above = first - 1, below = math.max(0, n - (first + visible - 1)),
     })
 end
 
 ------------------------------------------------------------------------
--- Open / close and input
+-- Open / close
 ------------------------------------------------------------------------
 
-setOpen = function(on)
+local function setOpen(on)
+    if on == open then return end
     open = on
     if on then
-        if not UI.valid() then UI.build() end
         if #stack == 0 then openTab(tab) end
+        G.setMenuOpen(true)
+        UI.show(true, me())
+        render()
+    else
+        local top = stack[#stack]
+        if top then top.typing = false end
+        capture = nil
+        G.setMenuOpen(false)
+        UI.show(false, me())
     end
-    G.setMenuOpen(on)
-    UI.show(on, G.localPC())
-    render()
 end
 
-local function bind(key, fn, needsOpen)
+------------------------------------------------------------------------
+-- Input
+------------------------------------------------------------------------
+
+-- UE4SS key name for an FKey name, for keys a hotkey may use.
+local KEYMAP = { Insert = "INS", Delete = "DEL", Home = "HOME", End = "END" }
+for c in ("ABCDEFGHIJKLMNOPQRSTUVWXYZ"):gmatch(".") do KEYMAP[c] = c end
+for n = 1, 12 do if n ~= 7 then KEYMAP["F" .. n] = "F" .. n end end
+local DIGITS = { "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine" }
+local UPPER = { "ZERO", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE" }
+for i, d in ipairs(DIGITS) do
+    KEYMAP[d] = UPPER[i]
+    KEYMAP["NumPad" .. d] = "NUM_" .. UPPER[i]
+end
+
+local registered = {}
+local function ensureHotkey(keyName)
+    if registered[keyName] or not Key[keyName] then return end
+    registered[keyName] = true
+    RegisterKeyBind(Key[keyName], function()
+        U.game(function()
+            if open then return end
+            for _, a in ipairs(HOTKEY_ACTIONS) do
+                if S.get("hotkeys")[a.id] == keyName then run(a.run) end
+            end
+        end)
+    end)
+end
+for _, k in pairs(S.get("hotkeys")) do ensureHotkey(k) end
+
+local function bind(key, fn, opts)
+    opts = opts or {}
     RegisterKeyBind(key, function()
         U.game(function()
-            if needsOpen and not open then return end
+            if opts.needsOpen and not open then return end
+            if opts.notTyping and typing() then return end
             fn()
             render()
         end)
     end)
 end
 
-bind(Key.F7, function() setOpen(not open) end, false)
-bind(Key.ESCAPE, function() setOpen(false) end, true)
-bind(Key.Q, function() openTab(tab - 1) end, true)
-bind(Key.E, function() openTab(tab + 1) end, true)
-bind(Key.UP_ARROW, function() move(-1) end, true)
-bind(Key.DOWN_ARROW, function() move(1) end, true)
-bind(Key.NUM_EIGHT, function() move(-1) end, true)
-bind(Key.NUM_TWO, function() move(1) end, true)
-bind(Key.LEFT_ARROW, function() change(-1) end, true)
-bind(Key.RIGHT_ARROW, function() change(1) end, true)
-bind(Key.NUM_FOUR, function() change(-1) end, true)
-bind(Key.NUM_SIX, function() change(1) end, true)
-bind(Key.PAGE_UP, function() move(-10) end, true)
-bind(Key.PAGE_DOWN, function() move(10) end, true)
-bind(Key.RETURN, activate, true)
-bind(Key.NUM_FIVE, activate, true)
-bind(Key.BACKSPACE, back, true)
+bind(Key.F7, function() setOpen(not open) end)
+bind(Key.ESCAPE, function()
+    if capture then capture = nil; return end
+    if typing() then stack[#stack].typing = false; return end
+    setOpen(false)
+end, { needsOpen = true })
+bind(Key.Q, function() openTab(tab - 1) end, { needsOpen = true, notTyping = true })
+bind(Key.E, function() openTab(tab + 1) end, { needsOpen = true, notTyping = true })
+bind(Key.UP_ARROW, function() move(-1) end, { needsOpen = true })
+bind(Key.DOWN_ARROW, function() move(1) end, { needsOpen = true })
+bind(Key.NUM_EIGHT, function() move(-1) end, { needsOpen = true, notTyping = true })
+bind(Key.NUM_TWO, function() move(1) end, { needsOpen = true, notTyping = true })
+bind(Key.LEFT_ARROW, function() change(-1) end, { needsOpen = true })
+bind(Key.RIGHT_ARROW, function() change(1) end, { needsOpen = true })
+bind(Key.NUM_FOUR, function() change(-1) end, { needsOpen = true, notTyping = true })
+bind(Key.NUM_SIX, function() change(1) end, { needsOpen = true, notTyping = true })
+bind(Key.PAGE_UP, function() move(-10) end, { needsOpen = true })
+bind(Key.PAGE_DOWN, function() move(10) end, { needsOpen = true })
+bind(Key.RETURN, function()
+    if typing() then stack[#stack].typing = false; return end
+    activate()
+end, { needsOpen = true })
+bind(Key.NUM_FIVE, activate, { needsOpen = true, notTyping = true })
+bind(Key.BACKSPACE, function()
+    if capture then
+        S.get("hotkeys")[capture] = nil; S.save(); capture = nil
+        toast(true, "Hotkey cleared")
+        return
+    end
+    local top = stack[#stack]
+    if typing() then top.query = top.query:sub(1, -2); top.sel = 1; return end
+    back()
+end, { needsOpen = true })
+bind(Key.F, function()
+    local top, pg = current()
+    local it = top and pg.items[top.sel]
+    if not it or not it.favKey then return end
+    local favs = S.get("favourites")
+    favs[it.favKey] = (not favs[it.favKey]) or nil
+    S.save()
+    toast(true, favs[it.favKey] and ("Favourited " .. it.label) or ("Removed " .. it.label))
+end, { needsOpen = true, notTyping = true })
 
--- Mouse: hover selects, click runs. Cheap when closed (returns at once).
-LoopAsync(30, function()
-    if not open then return false end
-    U.game(function()
-        if not open then return end
-        local m = UI.poll()
-        local changed = false
-        if m.clickTab then openTab(m.clickTab); changed = true end
-        local top, page = current()
-        if top and not m.clickTab then
-            if m.hoverRow then
-                local idx = view.first + m.hoverRow - 1
-                if selectable(page.items[idx]) then top.sel = idx; changed = true end
+-- Left click on whatever the mouse is over (fallback: button press polling in UI.step).
+local lmbSeen = false
+bind(Key.LEFT_MOUSE_BUTTON, function()
+    lmbSeen = true
+    local kind, idx = UI.hovered()
+    if kind == "nav" then openTab(idx)
+    elseif kind == "row" then
+        local top, pg = current()
+        local i = view.first + idx - 1
+        if top and selectable(pg.items[i]) then top.sel = i; activateItem(pg.items[i]) end
+    end
+end, { needsOpen = true })
+
+-- Typing (search) and hotkey capture come through the widget's own key events.
+local function inputLib() return StaticFindObject("/Script/InputCore.Default__KismetInputLibrary") end
+local CHARS = { SpaceBar = " ", Hyphen = "-", Underscore = "_" }
+for c in ("ABCDEFGHIJKLMNOPQRSTUVWXYZ"):gmatch(".") do CHARS[c] = c:lower() end
+for i, d in ipairs(DIGITS) do CHARS[d] = tostring(i - 1); CHARS["NumPad" .. d] = tostring(i - 1) end
+
+pcall(function()
+    RegisterHook("/Script/UMG.UserWidget:OnKeyDown", function(self, geometry, keyEvent)
+        local w = self:get()
+        if not UI.isOurs(w) then return end
+        local ok, keyName = pcall(function()
+            local key = inputLib():GetKey(keyEvent:get())
+            return U.str(key.KeyName)
+        end)
+        if not ok or not keyName then return end
+        U.game(function()
+            if capture then
+                local mapped = KEYMAP[keyName]
+                if mapped then
+                    S.get("hotkeys")[capture] = mapped
+                    S.save()
+                    ensureHotkey(mapped)
+                    toast(true, "Bound to " .. mapped:gsub("_", " "))
+                    capture = nil
+                    render()
+                end
+                return
             end
-            if m.clickRow then
-                local idx = view.first + m.clickRow - 1
-                if selectable(page.items[idx]) then top.sel = idx; activateItem(page.items[idx]); changed = true end
+            if typing() then
+                local ch = CHARS[keyName]
+                if ch then
+                    local top = stack[#stack]
+                    top.query = (top.query or "") .. ch
+                    top.sel = 1
+                    render()
+                end
+            end
+        end)
+    end)
+end)
+
+-- Mouse wheel scrolls the list.
+pcall(function()
+    RegisterHook("/Script/UMG.UserWidget:OnMouseWheel", function(self, geometry, mouseEvent)
+        if not UI.isOurs(self:get()) then return end
+        local ok, delta = pcall(function() return inputLib():PointerEvent_GetWheelDelta(mouseEvent:get()) end)
+        if not ok or not delta or delta == 0 then return end
+        U.game(function()
+            move(delta > 0 and -3 or 3)
+            render()
+        end)
+    end)
+end)
+
+------------------------------------------------------------------------
+-- Loops
+------------------------------------------------------------------------
+
+-- ~60 fps while open or animating: tweens, mouse, ESP.
+local espTick = 0
+LoopAsync(16, function()
+    if not open and not S.get("esp") and not UI.busy() then return false end
+    U.game(function()
+        UI.step()
+        if open then
+            local e = UI.takeEvents()
+            local changed = e.hoverNav ~= nil
+            if e.clickNav and not lmbSeen then openTab(e.clickNav); changed = true end
+            local top, pg = current()
+            if top and e.hoverRow then
+                local i = view.first + e.hoverRow - 1
+                if selectable(pg.items[i]) and top.sel ~= i then top.sel = i; changed = true end
+            end
+            if top and e.clickRow and not lmbSeen then
+                local i = view.first + e.clickRow - 1
+                if selectable(pg.items[i]) then top.sel = i; activateItem(pg.items[i]); changed = true end
+            end
+            if changed then render() end
+        end
+        espTick = espTick + 1
+        if S.get("esp") and espTick % 2 == 0 then
+            local pc = me()
+            if pc then
+                local lib = StaticFindObject("/Script/UMG.Default__WidgetLayoutLibrary")
+                local ok, scale = pcall(function() return lib:GetViewportScale(pc) end)
+                UI.updateESP(G.espTargets(), S.get("espDistance"), S.get("espHealth"), ok and scale or 1.0)
             end
         end
-        if changed then render() end
     end)
     return false
 end)
 
--- Toggles (god mode, freeze, etc.) re-apply several times a second.
+-- Switches re-apply 4x a second; remembered switches apply once per character.
 LoopAsync(250, function()
     U.game(function()
         G.tick()
+        if S.get("remember") then
+            local pawn = G.myPawn()
+            if pawn then
+                local addr = pawn:GetAddress()
+                if remembered ~= addr then
+                    remembered = addr
+                    local saved = S.get("me") or {}
+                    local pc = me()
+                    for _, k in ipairs({ "god", "food", "stamina" }) do
+                        if saved[k] then G.setFlag(pc, k, true) end
+                    end
+                end
+            end
+        end
         if open then
-            UI.keepFocus(G.localPC())
+            UI.keepFocus(me())
             render()
         end
     end)
     return false
 end)
 
--- Widgets die on map change; drop our reference so the next F7 rebuilds.
+-- Widgets die on map change; drop references so the next F7 rebuilds them.
 RegisterInitGameStatePostHook(function()
     U.game(function()
         UI.destroy()
-        G.itemCats = nil
+        UI.destroyESP()
+        D.reset()
         G.frozenAt = {}
         open = false
         stack = {}
+        remembered = nil
     end)
 end)
 
-U.log("Host Tools %s loaded. Press F7 in game.", VERSION)
+U.log("HIVEMIND %s loaded. Press F7 in game.", VERSION)

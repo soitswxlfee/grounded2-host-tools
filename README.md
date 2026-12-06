@@ -1,41 +1,64 @@
-# Grounded 2 Host Tools
+# HIVEMIND: Grounded 2 Host Tools
 
-An in-game host menu for Grounded 2, written as a [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) Lua mod. It needs no `.pak`, so it doesn't replace any game files.
+![HIVEMIND logo](logo_preview.png)
+
+HIVEMIND is a premium in-game host menu for Grounded 2. It's a [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) Lua mod, so there's no `.pak` and no game files are replaced. The logo, icons, layout and animations are all built at runtime from plain Unreal UI widgets.
 
 ## Install
 
 1. Install **UE4SS v4.0.0 or newer** into `Grounded2\Augusta\Binaries\Win64`. `dwmapi.dll` goes next to the game exe, and the `ue4ss` folder goes beside it.
-2. Copy the `HostTools` folder into `Win64\ue4ss\Mods\`.
-3. Add `HostTools : 1` to `Win64\ue4ss\Mods\mods.txt`, above the `Keybinds` line.
-4. Keep the bundled `CheatManagerEnablerMod` enabled.
+2. Run `install.ps1`, or copy the `HostTools` folder (with `Scripts` and `Assets`) into `Win64\ue4ss\Mods\` and add `HostTools : 1` to `mods.txt`, above the `Keybinds` line.
+3. Keep the bundled `CheatManagerEnablerMod` enabled.
 
 ## Controls
 
-The menu matches the PEAK and R.E.P.O. host menus: a dark window with tabs, section headings and switch toggles. The mouse works too: hover a row to select it and click to run it.
-
-| Key | Action |
+| Input | Action |
 | --- | --- |
 | F7 | Open / close (Esc also closes) |
-| Q / E | Previous / next tab |
-| Up / Down, Numpad 8 / 2 | Select |
-| Left / Right, Numpad 4 / 6 | Change a value or flip a switch |
-| Enter, Numpad 5 | Run |
-| Backspace | Back |
-| Page Up / Page Down | Scroll long lists |
+| Q / E | Previous / next section |
+| Up / Down | Select |
+| Left / Right | Change a value or flip a switch |
+| Enter | Run, or start / stop typing in a search box |
+| Backspace | Back (or delete a character while typing) |
+| F | Favourite the selected item or buff |
+| Mouse | Hover to select, click to run, wheel to scroll |
 
-While the menu is open the game gets none of your input and you can't be hurt. God mode stays on after closing only if you switched it on.
+While the menu is open, the game gets none of your input and you can't be hurt. God mode stays on after you close it only if you switched it on.
 
-## Tabs
+## Sections
 
 - **Players:** pick anyone in the game.
   - *Protect:* god mode, no hunger or thirst, infinite stamina, heal, revive.
-  - *Give:* any item.
-  - *Move:* teleport to them, bring them to you, freeze in place, launch into the air.
+  - *Give:* items and buffs.
+  - *Move:* teleport to them, bring them to you, freeze, launch.
   - *Troll:* hurt, starve, clear inventory, kill, kick.
-- **Me:** your own survival switches, plus fly, ghost, one-hit kills, full restore, tame the nearest creature and toggle the HUD.
-- **Party:** teleport everyone to you, heal/revive/god everyone, recover backpacks, complete party quests, repair all items.
-- **World:** set or lock the time, time speed, skip hours, kill spawned creatures, respawn resources, end raids, reveal the map.
-- **Unlocks:** recipes, tech trees, research, perks, key items, POIs, science and upgrade points.
-- **Items:** every item table the game has loaded (about 2,700 items), with a set quantity.
+- **Me**
+  - *Survival:* god mode, food, stamina, full restore, hunger can't kill, ignore temperature, wide interaction.
+  - *Movement:* fly, ghost, move speed, saved spots.
+  - *Gear:* one-hit kills, omni-tool tier, enhancement level, tame nearest.
+  - *Camera:* free camera, hide HUD, no camera shake.
+- **Party:** teleport everyone to you, heal/revive/god/unfreeze everyone, recover backpacks, complete party quests, upgrade points, repair all.
+- **Spawn**
+  - Any loaded creature, with a count.
+  - Spawn and ride 7 mounts at a chosen tier, plus birds.
+  - Mount and buggy tools.
+  - Raid controls: warning, cooldown, threat, end raid.
+  - Clear out creatures.
+- **Items:** search across about 2,700 items, favourites, quantity, and give or drop at someone's feet.
+- **Buffs:** search across about 2,000 status effects (smoothies, mutations, trinkets) and apply them to anyone, with favourites.
+- **World:** time, time speed, slow motion, month and day (seasonal content), respawn resources, clear an area, reveal the map, arachnophobia mode.
+- **Quests:** start or complete any quest, complete active quests, reset conversations.
+- **Unlocks:** recipes, tech trees, research, perks, key items, POIs, abyss map, map markers, colour themes, science, upgrade points, build all blueprints.
+- **Settings**
+  - *Appearance:* 5 accent colours, menu size, animations on/off.
+  - *Player ESP:* names, distance and a health bar through walls.
+  - *Shortcuts:* 13 rebindable hotkeys and saved profiles.
+  - Remember your switches after a restart.
 
-Most actions use the game's own `SurvivalCheatManager`, and per-player actions call the game's health and survival components directly. Either way they need host (server) authority. If you join someone else's game, those options are greyed out.
+Item, buff, quest and creature lists are read from the game's own data tables while it runs, so they stay current after game updates. Settings are saved in `HostTools/settings.lua`.
+
+Most actions use the game's own `SurvivalCheatManager` or its health, survival and status-effect components, so they need host (server) authority. As a guest, those options are greyed out.
+
+## Art
+
+`tools/make_art.py` draws the logo and icons with Pillow. Run `python tools/make_art.py` to regenerate them.
