@@ -9,7 +9,7 @@ local G = require("game")
 local D = require("data")
 local UI = require("ui")
 
-local VERSION = "1.0.2"
+local VERSION = "1.0.3"
 
 ------------------------------------------------------------------------
 -- State

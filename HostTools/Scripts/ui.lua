@@ -182,6 +182,8 @@ local function vcenter(slot) pcall(function() slot:SetVerticalAlignment(2) end) 
 local function hcenter(slot) pcall(function() slot:SetHorizontalAlignment(2) end) end
 
 local function vis(w, on) if U.valid(w) then w:SetVisibility(on and 3 or 1) end end
+-- Clickable wrappers must be fully Visible (0): HitTestInvisible lets the mouse pass through.
+local function visBtn(w, on) if U.valid(w) then w:SetVisibility(on and 0 or 1) end end
 local function opacity(w, a) if U.valid(w) then w:SetRenderOpacity(a) end end
 local function translate(w, x, y) if U.valid(w) then w:SetRenderTranslation({ X = x, Y = y }) end end
 
@@ -595,7 +597,7 @@ function UI.render(m)
     for i, n in ipairs(nav) do
         local item = m.nav[i]
         if item then
-            vis(n.btn, true)
+            visBtn(n.btn, true)
             if n.iconFile ~= item.icon then
                 n.iconFile = item.icon
                 local tex = texture("icon_" .. item.icon .. ".png")
@@ -608,7 +610,7 @@ function UI.render(m)
             pcall(function() n.icon:SetColorAndOpacity(sel and C.accent or col) end)
             n.bg:SetBrushColor((n.hovered and not sel) and tint(C.white, 0.04) or C.none)
         else
-            vis(n.btn, false)
+            visBtn(n.btn, false)
         end
     end
     if state.tab ~= m.tab then
@@ -641,10 +643,10 @@ function UI.render(m)
     for i, r in ipairs(rows) do
         local row = m.rows[i]
         if not row then
-            vis(r.btn, false)
+            visBtn(r.btn, false)
             r.kind = nil
         elseif row.kind == "heading" then
-            vis(r.btn, true)
+            visBtn(r.btn, true)
             r.kind = "heading"
             r.tile:SetBrushColor(C.none)
             r.tile:SetPadding({ Left = 2, Top = 0, Right = 2, Bottom = 0 })
@@ -654,7 +656,7 @@ function UI.render(m)
             setFont(r.label, 11, "Bold")
             setText(r.label, string.upper(row.label or ""), C.accent)
         else
-            vis(r.btn, true)
+            visBtn(r.btn, true)
             local wasKind = r.kind
             r.kind = row.kind
             r.tile:SetPadding({ Left = 12, Top = 0, Right = 12, Bottom = 0 })
