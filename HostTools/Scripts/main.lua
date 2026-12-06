@@ -9,7 +9,7 @@ local G = require("game")
 local D = require("data")
 local UI = require("ui")
 
-local VERSION = "1.0.0"
+local VERSION = "1.0.1"
 
 ------------------------------------------------------------------------
 -- State
@@ -44,6 +44,8 @@ local LISTS = {
 }
 local meFlags = {}          -- cheat-manager switches on me: fly, ghost, spectator, ...
 local remembered = nil      -- pawn address the remembered switches were applied to
+local releaseAt = {}        -- extra input releases after closing (the game can re-apply its own)
+local lastPC = nil          -- local controller address, to spot map changes
 
 local function toast(ok, msg) UI.toast(tostring(msg or ""), ok ~= false) end
 
@@ -898,6 +900,7 @@ local function setOpen(on)
         capture = nil
         G.setMenuOpen(false)
         UI.show(false, me())
+        releaseAt = { U.now() + 0.25, U.now() + 0.75, U.now() + 1.5 }
     end
 end
 
@@ -1092,8 +1095,31 @@ LoopAsync(16, function()
 end)
 
 -- Switches re-apply 4x a second; remembered switches apply once per character.
+local function onMapChange()
+    UI.destroy()
+    UI.destroyESP()
+    D.reset()
+    G.frozenAt = {}
+    open = false
+    stack = {}
+    remembered = nil
+    releaseAt = {}
+end
+
 LoopAsync(250, function()
     U.game(function()
+        -- New local controller = new map/session: drop stale state.
+        local pc = me()
+        local addr = pc and pc:GetAddress() or nil
+        if addr ~= lastPC then
+            if lastPC ~= nil then onMapChange() end
+            lastPC = addr
+        end
+        -- Belt and braces: hand the mouse back again shortly after closing.
+        if not open and #releaseAt > 0 and U.now() >= releaseAt[1] then
+            table.remove(releaseAt, 1)
+            if pc then UI.releaseInput(pc) end
+        end
         G.tick()
         if S.get("remember") then
             local pawn = G.myPawn()
@@ -1117,17 +1143,10 @@ LoopAsync(250, function()
     return false
 end)
 
--- Widgets die on map change; drop references so the next F7 rebuilds them.
-RegisterInitGameStatePostHook(function()
-    U.game(function()
-        UI.destroy()
-        UI.destroyESP()
-        D.reset()
-        G.frozenAt = {}
-        open = false
-        stack = {}
-        remembered = nil
-    end)
+-- Widgets die on map change. The controller check in the 250 ms loop catches it;
+-- the LoadMap hook (when UE4SS can install it) catches it sooner.
+pcall(function()
+    RegisterLoadMapPostHook(function() U.game(onMapChange) end)
 end)
 
 U.log("HIVEMIND %s loaded. Press F7 in game.", VERSION)

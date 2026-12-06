@@ -431,21 +431,51 @@ end
 -- Input capture
 ------------------------------------------------------------------------
 
+local function widgetLib() return StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary") end
+
+-- Keyboard focus only. Safe to call repeatedly: it never touches the
+-- move/look ignore flags, which in Unreal are counters, not booleans.
+local function focusMenu(pc)
+    pcall(function() widgetLib():SetInputMode_UIOnlyEx(pc, widget, 0, false) end)
+    pcall(function() widget:SetKeyboardFocus() end)
+    pcall(function() pc.bShowMouseCursor = true end)
+end
+
+-- Fully hands mouse and keyboard back to the game.
+local function releaseInput(pc)
+    if not U.valid(pc) then return end
+    -- Unwind every ignore-look / ignore-move increment, whoever made it.
+    for _ = 1, 64 do
+        local ok, ignored = pcall(function() return pc:IsLookInputIgnored() end)
+        if not ok or not ignored then break end
+        pcall(function() pc:SetIgnoreLookInput(false) end)
+    end
+    for _ = 1, 64 do
+        local ok, ignored = pcall(function() return pc:IsMoveInputIgnored() end)
+        if not ok or not ignored then break end
+        pcall(function() pc:SetIgnoreMoveInput(false) end)
+    end
+    pcall(function() pc:ResetIgnoreInputFlags() end)
+    pcall(function() widgetLib():SetInputMode_GameOnly(pc, true) end)
+    pcall(function() widgetLib():SetFocusToGameViewport() end)
+    pcall(function() pc.bShowMouseCursor = false end)
+end
+UI.releaseInput = releaseInput
+
+local blocked = false
 local function blockInput(pc, on)
     if not U.valid(pc) then return end
-    local lib = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
     if on then
-        pcall(function() lib:SetInputMode_UIOnlyEx(pc, widget, 0, true) end)
-        pcall(function() widget:SetKeyboardFocus() end)
-        pcall(function() pc.bShowMouseCursor = true end)
+        focusMenu(pc)
+        if not blocked then
+            blocked = true
+            pcall(function() pc:SetIgnoreMoveInput(true) end)
+            pcall(function() pc:SetIgnoreLookInput(true) end)
+        end
     else
-        pcall(function() lib:SetInputMode_GameOnly(pc, true) end)
-        pcall(function() lib:SetFocusToGameViewport() end)
-        pcall(function() pc.bShowMouseCursor = false end)
+        blocked = false
+        releaseInput(pc)
     end
-    pcall(function() pc:SetIgnoreMoveInput(on) end)
-    pcall(function() pc:SetIgnoreLookInput(on) end)
-    if not on then pcall(function() pc:ResetIgnoreInputFlags() end) end
 end
 
 function UI.isOurs(obj)
@@ -761,6 +791,7 @@ function UI.setScale() applyScale() end
 function UI.destroy()
     if U.valid(widget) then pcall(function() widget:RemoveFromParent() end) end
     widget, tree = nil, nil
+    blocked = false
     rows, nav, refs, tweens = {}, {}, {}, {}
     state.contentKey, state.tab, state.open = nil, nil, false
 end
