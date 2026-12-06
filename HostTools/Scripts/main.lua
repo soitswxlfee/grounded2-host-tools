@@ -2,14 +2,14 @@
 --
 -- F7 opens/closes. Q/E switch sections. Up/Down select, Left/Right change values,
 -- Enter runs, Backspace goes back, Esc closes, F favourites an item or buff.
--- Mouse: hover to select, click to run, wheel to scroll.
+-- Mouse: hover to select, click to run. Page Up / Page Down scroll long lists.
 local U = require("util")
 local S = require("store")
 local G = require("game")
 local D = require("data")
 local UI = require("ui")
 
-local VERSION = "1.0.1"
+local VERSION = "1.0.2"
 
 ------------------------------------------------------------------------
 -- State
@@ -908,38 +908,72 @@ end
 -- Input
 ------------------------------------------------------------------------
 
--- UE4SS key name for an FKey name, for keys a hotkey may use.
-local KEYMAP = { Insert = "INS", Delete = "DEL", Home = "HOME", End = "END" }
-for c in ("ABCDEFGHIJKLMNOPQRSTUVWXYZ"):gmatch(".") do KEYMAP[c] = c end
-for n = 1, 12 do if n ~= 7 then KEYMAP["F" .. n] = "F" .. n end end
-local DIGITS = { "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine" }
+-- Every key a hotkey may use, and what each one types into a search box.
+-- These go through UE4SS keybinds only: hooking the game's widget key events
+-- crashes UE4SS v4 in Grounded 2, so the menu never does that.
+local HOTKEY_KEYS, TYPE_CHAR = {}, { SPACE = " " }
+for c in ("ABCDEFGHIJKLMNOPQRSTUVWXYZ"):gmatch(".") do
+    HOTKEY_KEYS[#HOTKEY_KEYS + 1] = c
+    TYPE_CHAR[c] = c:lower()
+end
+for n = 1, 12 do if n ~= 7 then HOTKEY_KEYS[#HOTKEY_KEYS + 1] = "F" .. n end end
 local UPPER = { "ZERO", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE" }
-for i, d in ipairs(DIGITS) do
-    KEYMAP[d] = UPPER[i]
-    KEYMAP["NumPad" .. d] = "NUM_" .. UPPER[i]
+for i, d in ipairs(UPPER) do
+    HOTKEY_KEYS[#HOTKEY_KEYS + 1] = d
+    HOTKEY_KEYS[#HOTKEY_KEYS + 1] = "NUM_" .. d
+    TYPE_CHAR[d] = tostring(i - 1)
+    TYPE_CHAR["NUM_" .. d] = tostring(i - 1)
+end
+for _, k in ipairs({ "INS", "DEL", "HOME", "END" }) do HOTKEY_KEYS[#HOTKEY_KEYS + 1] = k end
+
+-- One handler per key: capture a hotkey, type into search, or run a hotkey.
+local function onKey(name)
+    if open then
+        if capture then
+            if name ~= "SPACE" then
+                S.get("hotkeys")[capture] = name
+                S.save()
+                toast(true, "Bound to " .. name:gsub("_", " "))
+                capture = nil
+            end
+            return
+        end
+        if typing() then
+            local ch = TYPE_CHAR[name]
+            if ch then
+                local top = stack[#stack]
+                top.query = (top.query or "") .. ch
+                top.sel = 1
+            end
+        end
+        return
+    end
+    for _, a in ipairs(HOTKEY_ACTIONS) do
+        if S.get("hotkeys")[a.id] == name then run(a.run) end
+    end
 end
 
-local registered = {}
-local function ensureHotkey(keyName)
-    if registered[keyName] or not Key[keyName] then return end
-    registered[keyName] = true
-    RegisterKeyBind(Key[keyName], function()
-        U.game(function()
-            if open then return end
-            for _, a in ipairs(HOTKEY_ACTIONS) do
-                if S.get("hotkeys")[a.id] == keyName then run(a.run) end
-            end
-        end)
-    end)
+do
+    local all = { "SPACE" }
+    for _, k in ipairs(HOTKEY_KEYS) do all[#all + 1] = k end
+    for _, name in ipairs(all) do
+        if Key[name] then
+            RegisterKeyBind(Key[name], function()
+                U.game(function()
+                    onKey(name)
+                    if open then render() end
+                end)
+            end)
+        end
+    end
 end
-for _, k in pairs(S.get("hotkeys")) do ensureHotkey(k) end
 
 local function bind(key, fn, opts)
     opts = opts or {}
     RegisterKeyBind(key, function()
         U.game(function()
             if opts.needsOpen and not open then return end
-            if opts.notTyping and typing() then return end
+            if opts.notTyping and (typing() or capture) then return end
             fn()
             render()
         end)
@@ -1001,60 +1035,6 @@ bind(Key.LEFT_MOUSE_BUTTON, function()
         if top and selectable(pg.items[i]) then top.sel = i; activateItem(pg.items[i]) end
     end
 end, { needsOpen = true })
-
--- Typing (search) and hotkey capture come through the widget's own key events.
-local function inputLib() return StaticFindObject("/Script/InputCore.Default__KismetInputLibrary") end
-local CHARS = { SpaceBar = " ", Hyphen = "-", Underscore = "_" }
-for c in ("ABCDEFGHIJKLMNOPQRSTUVWXYZ"):gmatch(".") do CHARS[c] = c:lower() end
-for i, d in ipairs(DIGITS) do CHARS[d] = tostring(i - 1); CHARS["NumPad" .. d] = tostring(i - 1) end
-
-pcall(function()
-    RegisterHook("/Script/UMG.UserWidget:OnKeyDown", function(self, geometry, keyEvent)
-        local w = self:get()
-        if not UI.isOurs(w) then return end
-        local ok, keyName = pcall(function()
-            local key = inputLib():GetKey(keyEvent:get())
-            return U.str(key.KeyName)
-        end)
-        if not ok or not keyName then return end
-        U.game(function()
-            if capture then
-                local mapped = KEYMAP[keyName]
-                if mapped then
-                    S.get("hotkeys")[capture] = mapped
-                    S.save()
-                    ensureHotkey(mapped)
-                    toast(true, "Bound to " .. mapped:gsub("_", " "))
-                    capture = nil
-                    render()
-                end
-                return
-            end
-            if typing() then
-                local ch = CHARS[keyName]
-                if ch then
-                    local top = stack[#stack]
-                    top.query = (top.query or "") .. ch
-                    top.sel = 1
-                    render()
-                end
-            end
-        end)
-    end)
-end)
-
--- Mouse wheel scrolls the list.
-pcall(function()
-    RegisterHook("/Script/UMG.UserWidget:OnMouseWheel", function(self, geometry, mouseEvent)
-        if not UI.isOurs(self:get()) then return end
-        local ok, delta = pcall(function() return inputLib():PointerEvent_GetWheelDelta(mouseEvent:get()) end)
-        if not ok or not delta or delta == 0 then return end
-        U.game(function()
-            move(delta > 0 and -3 or 3)
-            render()
-        end)
-    end)
-end)
 
 ------------------------------------------------------------------------
 -- Loops

@@ -21,7 +21,8 @@ HIVEMIND is a premium in-game host menu for Grounded 2. It's a [UE4SS](https://g
 | Enter | Run, or start / stop typing in a search box |
 | Backspace | Back (or delete a character while typing) |
 | F | Favourite the selected item or buff |
-| Mouse | Hover to select, click to run, wheel to scroll |
+| Mouse | Hover to select, click to run |
+| Page Up / Page Down | Scroll long lists |
 
 While the menu is open, the game gets none of your input and you can't be hurt. God mode stays on after you close it only if you switched it on.
 
