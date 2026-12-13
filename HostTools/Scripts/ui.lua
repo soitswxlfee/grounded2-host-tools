@@ -295,7 +295,8 @@ function UI.build(ctx)
     local canvas = new("/Script/UMG.CanvasPanel", "HMCanvas")
     tree.RootWidget = canvas
 
-    -- Soft shadow behind the panel, then the panel, docked left and centred vertically.
+    -- The panel, docked left and centred vertically. No drop shadow: it read as a
+    -- second, offset box behind the panel.
     local function dockLeft(w, x, y)
         local s = canvas:AddChildToCanvas(w)
         pcall(function() s:SetAnchors({ Minimum = { X = 0, Y = 0.5 }, Maximum = { X = 0, Y = 0.5 } }) end)
@@ -304,11 +305,9 @@ function UI.build(ctx)
         s:SetPosition({ X = x, Y = y })
         return s
     end
-    local shadow = box("HMShadow", C.shadow, 18)
-    refs.shadow = sized("HMShadowS", UI.W + 16, UI.H + 16, shadow)
-    dockLeft(refs.shadow, 40.0, 6.0)
 
     local panel = box("HMPanel", C.panel, 14, 0, 0)
+    pcall(function() panel:SetClipping(1) end) -- keep the header inside the rounded corners
     refs.frame = sized("HMFrame", UI.W, UI.H, panel)
     dockLeft(refs.frame, 48.0, 0.0)
 
