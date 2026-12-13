@@ -1,16 +1,24 @@
 -- HIVEMIND in-game UI, built from plain UMG widgets at runtime (no .pak needed).
 --
---  +-----------+---------------------------------------------+
---  | [logo]    |  Title                              [toast] |
---  |           |  breadcrumb                                  |
---  | > Players |  ------------------------------------------- |
---  |   Me      |  SECTION                                     |
---  |   ...     |  [=] Row ..................... value         |
---  |           |                                              |
---  | (HOST) v1 |  [F7] Close  [Q E] Tabs ...                  |
---  +-----------+---------------------------------------------+
+-- A side panel docked on the left, so the game stays visible:
 --
--- Everything animates through a small tween engine driven by UI.step().
+--  +---------------------------------------------+
+--  | [mark] HIVEMIND                 HOST  v1.5  |   header
+--  | [P][M][P][S][B][I][B][W][Q][U][D][F][S]     |   section dock
+--  | Page title                                  |
+--  | Section / Sub page                          |   breadcrumb
+--  |---------------------------------------------|
+--  |  HEADING                                    |
+--  | |Row label ......................... value  |#  16 rows + scrollbar
+--  |  ...                                        |#
+--  |---------------------------------------------|
+--  | Description of the selected row             |   description strip
+--  | F7 Close  Q/E Section  Enter Run  Tab Search|   key hints
+--  +---------------------------------------------+
+--                                    [toast] top right of the screen
+--
+-- Everything animates through a small tween engine driven by UI.step(),
+-- which must only ever run on the game thread.
 local U = require("util")
 local S = require("store")
 
@@ -22,7 +30,7 @@ local function uniqueName(base)
     return FName(string.format("%s_%d_%d", base, buildSerial, math.floor(os.time() % 100000)))
 end
 
-local UI = { ROWS = 12, NAV = 13, W = 980.0, H = 660.0, SIDEBAR = 240.0, NAV_H = 36.0, NAV_GAP = 3.0 }
+local UI = { ROWS = 14, NAV = 13, W = 600.0, H = 960.0, ROW_H = 36.0, DOCK = 38.0 }
 
 ------------------------------------------------------------------------
 -- Colours
@@ -42,33 +50,33 @@ UI.THEMES = { "Amber", "Emerald", "Violet", "Ice", "Rose" }
 local THEME_HEX = { Amber = "F5A524", Emerald = "3DDC97", Violet = "A78BFA", Ice = "5CC8FF", Rose = "F472B6" }
 
 local C = {
-    window   = hex("101318", 0.97),
-    side     = hex("0A0C10", 1.0),
-    card     = hex("1C2129"),
-    cardHi   = hex("272E39"),
-    control  = hex("2A313C"),
-    track    = hex("3B4350"),
+    panel    = hex("0B0E13", 1.0),
+    header   = hex("10141B", 1.0),
+    row      = hex("141922", 0.0),
+    rowHover = hex("1B212B"),
+    strip    = hex("121720"),
+    track    = hex("2E3542"),
     good     = hex("3DDC97"),
     bad      = hex("F05D5E"),
-    text     = hex("E8EAED"),
-    muted    = hex("98A0AB"),
-    dim      = hex("545B66"),
-    line     = hex("FFFFFF", 0.06),
+    text     = hex("E9ECF1"),
+    muted    = hex("8C95A3"),
+    dim      = hex("4E5663"),
+    line     = hex("FFFFFF", 0.07),
     white    = hex("FFFFFF"),
-    shadow   = hex("000000", 0.55),
+    shadow   = hex("000000", 0.45),
     none     = { R = 0, G = 0, B = 0, A = 0 },
 }
 UI.C = C
 
 function UI.applyTheme(name)
     C.accent = hex(THEME_HEX[name] or THEME_HEX.Amber)
-    C.accentSoft = tint(C.accent, 0.16)
-    C.onAccent = hex("101318")
+    C.accentSoft = tint(C.accent, 0.14)
+    C.accentLine = tint(C.accent, 0.55)
 end
 UI.applyTheme(S.get("theme"))
 
 ------------------------------------------------------------------------
--- Tween engine
+-- Tween engine (game thread only)
 ------------------------------------------------------------------------
 
 local tweens = {}
@@ -90,9 +98,9 @@ end
 ------------------------------------------------------------------------
 
 local widget, tree, worldCtx
-local refs = {}       -- named widgets
+local refs = {}
 local rows, nav = {}, {}
-local state = { contentKey = nil, tab = nil, navY = 0, toastId = 0, toastUntil = 0, open = false }
+local state = { contentKey = nil, tab = nil, toastUntil = 0, open = false, pop = 1.0 }
 
 local function new(path, name)
     return StaticConstructObject(StaticFindObject(path), tree, FName(name))
@@ -164,13 +172,20 @@ local function texture(file)
     return nil
 end
 
+-- Images are wrapped in a SizeBox: the brush otherwise draws at 32x32.
 local function image(name, file, w, h, color)
     local img = new("/Script/UMG.Image", name)
     local tex = texture(file)
     if tex then pcall(function() img:SetBrushFromTexture(tex, false) end) end
+    pcall(function() img:SetBrushSize({ X = w, Y = h }) end)
     pcall(function() img:SetDesiredSizeOverride({ X = w, Y = h }) end)
     if color then pcall(function() img:SetColorAndOpacity(color) end) end
-    return img, tex ~= nil
+    return img, tex ~= nil, sized(name .. "S", w, h, img)
+end
+
+local function setIcon(img, file)
+    local tex = texture(file)
+    if tex then pcall(function() img:SetBrushFromTexture(tex, false) end) end
 end
 
 -- Transparent button used only for mouse hover / click detection.
@@ -178,22 +193,32 @@ local function hitButton(name, child)
     local btn = new("/Script/UMG.Button", name)
     pcall(function() btn:SetBackgroundColor(C.none) end)
     pcall(function() btn.IsFocusable = false end)
-    btn:SetContent(child)
+    local slot = btn:SetContent(child)
+    -- Buttons centre their content by default; make it fill.
+    pcall(function()
+        slot:SetHorizontalAlignment(0)
+        slot:SetVerticalAlignment(0)
+        slot:SetPadding({ Left = 0, Top = 0, Right = 0, Bottom = 0 })
+    end)
     return btn
 end
 
 local function pad(slot, l, t, r, b)
     pcall(function() slot:SetPadding({ Left = l or 0, Top = t or 0, Right = r or 0, Bottom = b or 0 }) end)
 end
-local function fill(slot) pcall(function() slot:SetSize({ SizeRule = 1, Value = 1.0 }) end) end
+local function fill(slot, weight) pcall(function() slot:SetSize({ SizeRule = 1, Value = weight or 1.0 }) end) end
 local function vcenter(slot) pcall(function() slot:SetVerticalAlignment(2) end) end
 local function hcenter(slot) pcall(function() slot:SetHorizontalAlignment(2) end) end
 
 local function vis(w, on) if U.valid(w) then w:SetVisibility(on and 3 or 1) end end
--- Clickable wrappers must be fully Visible (0): HitTestInvisible lets the mouse pass through.
 local function visBtn(w, on) if U.valid(w) then w:SetVisibility(on and 0 or 1) end end
 local function opacity(w, a) if U.valid(w) then w:SetRenderOpacity(a) end end
 local function translate(w, x, y) if U.valid(w) then w:SetRenderTranslation({ X = x, Y = y }) end end
+
+local function divider(parent, name, t, b)
+    local d = box(name, C.line, 0)
+    pad(parent:AddChildToVerticalBox(sized(name .. "S", nil, 1.0, d)), 0, t or 0, 0, b or 0)
+end
 
 ------------------------------------------------------------------------
 -- Build
@@ -202,74 +227,57 @@ local function translate(w, x, y) if U.valid(w) then w:SetRenderTranslation({ X 
 function UI.valid() return U.valid(widget) end
 
 local function buildRow(i, parent)
-    local tile = box("HMRow" .. i, C.card, 10, 12, 0)
-    local tileS = sized("HMRowS" .. i, nil, 36.0, tile)
+    local tile = box("HMRow" .. i, C.none, 6, 10, 0)
+    local tileS = sized("HMRowS" .. i, nil, UI.ROW_H, tile)
     local h = new("/Script/UMG.HorizontalBox", "HMRowH" .. i)
     tile:SetContent(h)
 
     local bar = box("HMRowBar" .. i, C.accent, 2)
-    local barS = sized("HMRowBarS" .. i, 3.0, 18.0, bar)
+    local barS = sized("HMRowBarS" .. i, 3.0, 16.0, bar)
     vcenter(h:AddChildToHorizontalBox(barS))
 
-    local fav = image("HMRowFav" .. i, "icon_dot.png", 8, 8, C.accent)
-    local favSlot = h:AddChildToHorizontalBox(fav)
+    local _, _, favS = image("HMRowFav" .. i, "icon_dot.png", 8, 8, C.accent)
+    local favSlot = h:AddChildToHorizontalBox(favS)
     vcenter(favSlot); pad(favSlot, 8, 0, 0, 0)
 
-    local knob = box("HMKnob" .. i, C.white, 7)
-    local knobS = sized("HMKnobS" .. i, 14.0, 14.0, knob)
-    local track = box("HMTrack" .. i, C.track, 10, 3, 3)
+    local knob = box("HMKnob" .. i, C.white, 6)
+    local knobS = sized("HMKnobS" .. i, 12.0, 12.0, knob)
+    local track = box("HMTrack" .. i, C.track, 8, 2, 2)
     pcall(function() track:SetHorizontalAlignment(1) end)
     pcall(function() track:SetVerticalAlignment(2) end)
     track:SetContent(knobS)
-    local trackS = sized("HMTrackS" .. i, 38.0, 20.0, track)
+    local trackS = sized("HMTrackS" .. i, 30.0, 16.0, track)
     local ts = h:AddChildToHorizontalBox(trackS)
     vcenter(ts); pad(ts, 8, 0, 0, 0)
 
-    local label = text("HMLabel" .. i, 14, "Regular", C.text)
+    local label = text("HMLabel" .. i, 16, "Regular", C.text)
     local ls = h:AddChildToHorizontalBox(label)
     fill(ls); vcenter(ls); pad(ls, 10, 0, 0, 0)
 
-    local val = box("HMVal" .. i, C.none, 8, 9, 2)
-    local valText = text("HMValText" .. i, 12, "Bold", C.accent)
+    local val = box("HMVal" .. i, C.none, 5, 7, 1)
+    local valText = text("HMValText" .. i, 13, "Bold", C.accent)
     val:SetContent(valText)
     local vs = h:AddChildToHorizontalBox(val)
     vcenter(vs); pad(vs, 8, 0, 0, 0)
 
     local btn = hitButton("HMRowBtn" .. i, tileS)
-    pad(parent:AddChildToVerticalBox(btn), 0, 4, 0, 0)
+    pad(parent:AddChildToVerticalBox(btn), 0, 1, 0, 0)
     return {
-        btn = btn, tile = tile, tileS = tileS, bar = barS, fav = fav, track = track, trackS = trackS,
+        btn = btn, tile = tile, tileS = tileS, bar = barS, fav = favS, track = track, trackS = trackS,
         knob = knobS, label = label, ls = ls, val = val, valText = valText,
         selT = 0, onT = 0, hoverT = 0, kind = nil, hovered = false, pressed = false,
     }
 end
 
-local function buildNav(i, parent)
-    local inner = new("/Script/UMG.HorizontalBox", "HMNavH" .. i)
-    local bg = box("HMNav" .. i, C.none, 10, 14, 0)
-    bg:SetContent(inner)
-    local icon = image("HMNavIcon" .. i, "icon_dot.png", 18, 18, C.muted)
-    vcenter(inner:AddChildToHorizontalBox(icon))
-    local label = text("HMNavText" .. i, 14, "Regular", C.muted)
-    local ls = inner:AddChildToHorizontalBox(label)
-    vcenter(ls); pad(ls, 12, 0, 0, 0)
-    local s = sized("HMNavS" .. i, nil, UI.NAV_H, bg)
-    local btn = hitButton("HMNavBtn" .. i, s)
-    pad(parent:AddChildToVerticalBox(btn), 0, i > 1 and UI.NAV_GAP or 0, 0, 0)
-    return { btn = btn, bg = bg, icon = icon, label = label, iconFile = nil, hovered = false, pressed = false, hoverT = 0 }
-end
-
-local function chip(parent, key, label, idx)
-    local k = box("HMChip" .. idx, C.control, 6, 7, 2)
-    local kt = text("HMChipK" .. idx, 11, "Bold", C.text)
-    setText(kt, key)
-    k:SetContent(kt)
-    local s1 = parent:AddChildToHorizontalBox(k)
-    vcenter(s1); pad(s1, idx > 1 and 14 or 0, 0, 0, 0)
-    local lt = text("HMChipL" .. idx, 11, "Regular", C.muted)
-    setText(lt, label)
-    local s2 = parent:AddChildToHorizontalBox(lt)
-    vcenter(s2); pad(s2, 6, 0, 0, 0)
+local function buildDockItem(i, parent)
+    local bg = box("HMDock" .. i, C.none, 7, 0, 0)
+    local img, _, imgS = image("HMDockIcon" .. i, "icon_dot.png", 20, 20, C.muted)
+    bg:AddChild(imgS) -- a Border holds one child; centre it
+    pcall(function() bg:SetHorizontalAlignment(2); bg:SetVerticalAlignment(2) end)
+    local cell = sized("HMDockS" .. i, UI.DOCK, UI.DOCK, bg)
+    local btn = hitButton("HMDockBtn" .. i, cell)
+    pad(parent:AddChildToHorizontalBox(btn), i > 1 and 3 or 0, 0, 0, 0)
+    return { btn = btn, bg = bg, icon = img, iconFile = nil, hovered = false, pressed = false }
 end
 
 function UI.build(ctx)
@@ -287,149 +295,149 @@ function UI.build(ctx)
     local canvas = new("/Script/UMG.CanvasPanel", "HMCanvas")
     tree.RootWidget = canvas
 
-    -- Dim the game behind the window.
-    local dimmer = box("HMDim", hex("000000", 0.35), 0)
-    local ds = canvas:AddChildToCanvas(dimmer)
-    pcall(function() ds:SetAnchors({ Minimum = { X = 0, Y = 0 }, Maximum = { X = 1, Y = 1 } }) end)
-    pcall(function() ds:SetOffsets({ Left = 0, Top = 0, Right = 0, Bottom = 0 }) end)
-    refs.dim = dimmer
+    -- Soft shadow behind the panel, then the panel, docked left and centred vertically.
+    local function dockLeft(w, x, y)
+        local s = canvas:AddChildToCanvas(w)
+        pcall(function() s:SetAnchors({ Minimum = { X = 0, Y = 0.5 }, Maximum = { X = 0, Y = 0.5 } }) end)
+        pcall(function() s:SetAlignment({ X = 0, Y = 0.5 }) end)
+        s:SetAutoSize(true)
+        s:SetPosition({ X = x, Y = y })
+        return s
+    end
+    local shadow = box("HMShadow", C.shadow, 18)
+    refs.shadow = sized("HMShadowS", UI.W + 16, UI.H + 16, shadow)
+    dockLeft(refs.shadow, 40.0, 6.0)
 
-    -- Soft drop shadow, then the window.
-    local shadow = box("HMShadow", C.shadow, 24)
-    local shadowS = sized("HMShadowS", UI.W + 24, UI.H + 24, shadow)
-    local ss = canvas:AddChildToCanvas(shadowS)
-    pcall(function() ss:SetAnchors({ Minimum = { X = 0.5, Y = 0.5 }, Maximum = { X = 0.5, Y = 0.5 } }) end)
-    pcall(function() ss:SetAlignment({ X = 0.5, Y = 0.5 }) end)
-    ss:SetAutoSize(true)
-    ss:SetPosition({ X = 0.0, Y = 8.0 })
-    refs.shadow = shadowS
+    local panel = box("HMPanel", C.panel, 14, 0, 0)
+    refs.frame = sized("HMFrame", UI.W, UI.H, panel)
+    dockLeft(refs.frame, 48.0, 0.0)
 
-    local win = box("HMWin", C.window, 18, 0, 0)
-    local frame = sized("HMFrame", UI.W, UI.H, win)
-    local cs = canvas:AddChildToCanvas(frame)
-    pcall(function() cs:SetAnchors({ Minimum = { X = 0.5, Y = 0.5 }, Maximum = { X = 0.5, Y = 0.5 } }) end)
-    pcall(function() cs:SetAlignment({ X = 0.5, Y = 0.5 }) end)
-    cs:SetAutoSize(true)
-    cs:SetPosition({ X = 0.0, Y = 0.0 })
-    refs.frame = frame
+    local v = new("/Script/UMG.VerticalBox", "HMPanelV")
+    panel:SetContent(v)
 
-    local hb = new("/Script/UMG.HorizontalBox", "HMBody")
-    win:SetContent(hb)
+    ---------------------------------------------------------------- header
+    local header = box("HMHeader", C.header, 14, 18, 14, 18, 12)
+    v:AddChildToVerticalBox(header)
+    local hv = new("/Script/UMG.VerticalBox", "HMHeaderV")
+    header:SetContent(hv)
 
-    ---------------------------------------------------------------- sidebar
-    local side = box("HMSide", C.side, 18, 18, 22, 18, 18)
-    hb:AddChildToHorizontalBox(sized("HMSideS", UI.SIDEBAR, nil, side))
-    local sv = new("/Script/UMG.VerticalBox", "HMSideV")
-    side:SetContent(sv)
-
-    -- Logo: glowing mark + wordmark.
-    local logo = new("/Script/UMG.HorizontalBox", "HMLogo")
-    sv:AddChildToVerticalBox(logo)
+    local brand = new("/Script/UMG.HorizontalBox", "HMBrand")
+    hv:AddChildToVerticalBox(brand)
     local markOv = new("/Script/UMG.Overlay", "HMMarkOv")
-    local glow = image("HMGlow", "glow.png", 64, 64, tint(C.accent, 0.5))
-    local gs = markOv:AddChildToOverlay(glow); hcenter(gs); vcenter(gs)
-    local mark = image("HMMark", "logo_mark.png", 44, 44)
-    local ms = markOv:AddChildToOverlay(mark); hcenter(ms); vcenter(ms)
-    vcenter(logo:AddChildToHorizontalBox(sized("HMMarkS", 52.0, 52.0, markOv)))
-    refs.glow, refs.mark = glow, mark
-    local word, okWord = image("HMWord", "logo_wordmark.png", 140, 35)
-    local wsl = logo:AddChildToHorizontalBox(word)
-    vcenter(wsl); pad(wsl, 6, 0, 0, 0)
+    local glow, _, glowS = image("HMGlow", "glow.png", 54, 54, tint(C.accent, 0.5))
+    local gs = markOv:AddChildToOverlay(glowS); hcenter(gs); vcenter(gs)
+    local _, _, markS = image("HMMark", "logo_mark.png", 36, 36)
+    local ms = markOv:AddChildToOverlay(markS); hcenter(ms); vcenter(ms)
+    vcenter(brand:AddChildToHorizontalBox(sized("HMMarkBox", 44.0, 44.0, markOv)))
+    refs.glow = glow
+    local _, okWord, wordS = image("HMWord", "logo_wordmark.png", 150, 32)
+    local wsl = brand:AddChildToHorizontalBox(wordS)
+    vcenter(wsl); pad(wsl, 8, 0, 0, 0)
     if not okWord then
-        vis(word, false)
-        local wt = text("HMWordText", 20, "Bold", C.text)
+        vis(wordS, false)
+        local wt = text("HMWordText", 18, "Bold", C.text)
         setText(wt, "HIVEMIND")
-        local wts = logo:AddChildToHorizontalBox(wt)
+        local wts = brand:AddChildToHorizontalBox(wt)
         vcenter(wts); pad(wts, 8, 0, 0, 0)
     end
-
-    -- Nav with sliding indicator behind it.
-    local navOv = new("/Script/UMG.Overlay", "HMNavOv")
-    pad(sv:AddChildToVerticalBox(navOv), 0, 24, 0, 0)
-    local navCanvas = new("/Script/UMG.CanvasPanel", "HMNavCanvas")
-    local ncs = navOv:AddChildToOverlay(navCanvas)
-    pcall(function() ncs:SetHorizontalAlignment(0); ncs:SetVerticalAlignment(0) end)
-    local ind = box("HMInd", C.accentSoft, 10, 0, 0)
-    local indH = new("/Script/UMG.HorizontalBox", "HMIndH")
-    ind:SetContent(indH)
-    local indBar = box("HMIndBar", C.accent, 2)
-    vcenter(indH:AddChildToHorizontalBox(sized("HMIndBarS", 3.0, 20.0, indBar)))
-    local indSlot = navCanvas:AddChildToCanvas(ind)
-    indSlot:SetSize({ X = UI.SIDEBAR - 36.0, Y = UI.NAV_H })
-    indSlot:SetPosition({ X = 0.0, Y = 0.0 })
-    refs.ind, refs.indSlot, refs.indBar = ind, indSlot, indBar
-    local navList = new("/Script/UMG.VerticalBox", "HMNavList")
-    navOv:AddChildToOverlay(navList)
-    for i = 1, UI.NAV do nav[i] = buildNav(i, navList) end
-
-    -- Push footer to the bottom.
-    local spacer = box("HMSideSpacer", C.none, 0)
-    fill(sv:AddChildToVerticalBox(spacer))
-
-    local foot = new("/Script/UMG.HorizontalBox", "HMSideFoot")
-    sv:AddChildToVerticalBox(foot)
-    local pill = box("HMPill", tint(C.good, 0.16), 11, 10, 4)
+    fill(brand:AddChildToHorizontalBox(box("HMBrandSpacer", C.none, 0)))
+    local pill = box("HMPill", tint(C.good, 0.16), 9, 8, 2)
     local pillH = new("/Script/UMG.HorizontalBox", "HMPillH")
     pill:SetContent(pillH)
-    local dot = image("HMPillDot", "icon_dot.png", 10, 10, C.good)
-    vcenter(pillH:AddChildToHorizontalBox(dot))
-    local pillText = text("HMPillText", 11, "Bold", C.good)
+    local dot, _, dotS = image("HMPillDot", "icon_dot.png", 8, 8, C.good)
+    vcenter(pillH:AddChildToHorizontalBox(dotS))
+    local pillText = text("HMPillText", 12, "Bold", C.good)
     local pts = pillH:AddChildToHorizontalBox(pillText)
-    vcenter(pts); pad(pts, 6, 0, 0, 0)
-    vcenter(foot:AddChildToHorizontalBox(pill))
-    local ver = text("HMVersion", 11, "Regular", C.dim)
-    local vsl = foot:AddChildToHorizontalBox(ver)
-    vcenter(vsl); fill(vsl); pad(vsl, 10, 0, 0, 0)
+    vcenter(pts); pad(pts, 5, 0, 0, 0)
+    vcenter(brand:AddChildToHorizontalBox(pill))
+    local ver = text("HMVersion", 12, "Regular", C.dim)
+    local vsl = brand:AddChildToHorizontalBox(ver)
+    vcenter(vsl); pad(vsl, 8, 0, 0, 0)
     refs.pill, refs.pillDot, refs.pillText, refs.version = pill, dot, pillText, ver
 
-    ---------------------------------------------------------------- content
-    local content = box("HMContent", C.none, 0, 30, 24, 30, 20)
-    fill(hb:AddChildToHorizontalBox(content))
-    local cv = new("/Script/UMG.VerticalBox", "HMContentV")
-    content:SetContent(cv)
-    refs.contentV = cv
+    -- Section dock: one icon per section.
+    local dock = new("/Script/UMG.HorizontalBox", "HMDockRow")
+    pad(hv:AddChildToVerticalBox(dock), 0, 12, 0, 0)
+    for i = 1, UI.NAV do nav[i] = buildDockItem(i, dock) end
 
-    local head = new("/Script/UMG.HorizontalBox", "HMHead")
-    cv:AddChildToVerticalBox(head)
-    local titles = new("/Script/UMG.VerticalBox", "HMTitles")
-    fill(head:AddChildToHorizontalBox(titles))
+    ---------------------------------------------------------------- title
+    local titleBox = box("HMTitleBox", C.none, 0, 18, 12, 18, 6)
+    v:AddChildToVerticalBox(titleBox)
+    local tv = new("/Script/UMG.VerticalBox", "HMTitles")
+    titleBox:SetContent(tv)
+    refs.section = text("HMSection", 12, "Bold", C.accent)
+    tv:AddChildToVerticalBox(refs.section)
     refs.title = text("HMTitle", 26, "Bold", C.text)
-    titles:AddChildToVerticalBox(refs.title)
-    refs.crumb = text("HMCrumb", 12, "Regular", C.muted)
-    pad(titles:AddChildToVerticalBox(refs.crumb), 0, 2, 0, 0)
+    pad(tv:AddChildToVerticalBox(refs.title), 0, 1, 0, 0)
+    refs.crumb = text("HMCrumb", 13, "Regular", C.muted)
+    pad(tv:AddChildToVerticalBox(refs.crumb), 0, 1, 0, 0)
+    divider(tv, "HMDivTop", 10, 0)
 
-    local toast = box("HMToast", tint(C.good, 0.16), 14, 14, 6)
+    ---------------------------------------------------------------- list + scrollbar
+    local listBox = box("HMListBox", C.none, 0, 12, 4, 10, 4)
+    pcall(function() listBox:SetClipping(1) end) -- never draw rows over the strip below
+    fill(v:AddChildToVerticalBox(listBox))
+    local lh = new("/Script/UMG.HorizontalBox", "HMListH")
+    listBox:SetContent(lh)
+    -- Mouse wheel: a native ScrollBox sized to the whole list scrolls by itself
+    -- (no widget input hooks, which crash UE4SS). Only UI.ROWS row widgets
+    -- exist; spacers above and below keep them where the scroll offset is.
+    refs.scrollBox = new("/Script/UMG.ScrollBox", "HMScrollBox")
+    pcall(function() refs.scrollBox:SetScrollBarVisibility(1) end) -- our own thin bar is drawn instead
+    pcall(function() refs.scrollBox:SetWheelScrollMultiplier(1.0) end)
+    fill(lh:AddChildToHorizontalBox(refs.scrollBox))
+    local sv = new("/Script/UMG.VerticalBox", "HMScrollContent")
+    refs.scrollBox:AddChild(sv)
+    refs.spaceTop = sized("HMSpaceTop", nil, 0.0)
+    sv:AddChildToVerticalBox(refs.spaceTop)
+    refs.body = new("/Script/UMG.VerticalBox", "HMBodyV")
+    sv:AddChildToVerticalBox(refs.body)
+    refs.spaceBot = sized("HMSpaceBot", nil, 0.0)
+    sv:AddChildToVerticalBox(refs.spaceBot)
+    for i = 1, UI.ROWS do rows[i] = buildRow(i, refs.body) end
+
+    local sbTrack = box("HMScrollTrack", tint(C.white, 0.04), 2, 0, 0)
+    local sbV = new("/Script/UMG.VerticalBox", "HMScrollV")
+    sbTrack:SetContent(sbV)
+    local topSp = box("HMScrollTop", C.none, 0)
+    refs.sbTopSlot = sbV:AddChildToVerticalBox(topSp)
+    refs.sbThumb = box("HMScrollThumb", tint(C.white, 0.28), 2)
+    refs.sbThumbSlot = sbV:AddChildToVerticalBox(refs.sbThumb)
+    local botSp = box("HMScrollBot", C.none, 0)
+    refs.sbBotSlot = sbV:AddChildToVerticalBox(botSp)
+    refs.scroll = sized("HMScrollS", 4.0, UI.ROWS * (UI.ROW_H + 1), sbTrack)
+    local scs = lh:AddChildToHorizontalBox(refs.scroll)
+    pad(scs, 6, 2, 0, 0)
+
+    ---------------------------------------------------------------- description + hints
+    local descBox = box("HMDesc", C.strip, 0, 18, 10, 18, 10)
+    v:AddChildToVerticalBox(descBox)
+    local dv = new("/Script/UMG.VerticalBox", "HMDescV")
+    descBox:SetContent(dv)
+    refs.desc = text("HMDescText", 14, "Regular", C.muted)
+    pcall(function() refs.desc:SetAutoWrapText(true) end)
+    dv:AddChildToVerticalBox(sized("HMDescS", nil, 40.0, refs.desc))
+    refs.hints = text("HMHints", 12, "Regular", C.dim)
+    setText(refs.hints, "F7 Close   Q/E Section   Enter Run   Bksp Back   Tab Search")
+    pad(dv:AddChildToVerticalBox(refs.hints), 0, 8, 0, 0)
+
+    ---------------------------------------------------------------- toast (top right of the screen)
+    local toast = box("HMToast", hex("0B0E13", 0.94), 10, 14, 9)
     local toastH = new("/Script/UMG.HorizontalBox", "HMToastH")
     toast:SetContent(toastH)
-    refs.toastDot = image("HMToastDot", "icon_dot.png", 10, 10, C.good)
-    vcenter(toastH:AddChildToHorizontalBox(refs.toastDot))
-    refs.toastText = text("HMToastText", 13, "Bold", C.good)
+    local tbar = box("HMToastBar", C.good, 2)
+    refs.toastBar = tbar
+    vcenter(toastH:AddChildToHorizontalBox(sized("HMToastBarS", 3.0, 18.0, tbar)))
+    refs.toastText = text("HMToastText", 15, "Bold", C.text)
     local tts = toastH:AddChildToHorizontalBox(refs.toastText)
-    vcenter(tts); pad(tts, 8, 0, 0, 0)
-    local tsl = head:AddChildToHorizontalBox(toast)
-    pcall(function() tsl:SetVerticalAlignment(1) end)
+    vcenter(tts); pad(tts, 10, 0, 0, 0)
+    local tslot = canvas:AddChildToCanvas(toast)
+    pcall(function() tslot:SetAnchors({ Minimum = { X = 1, Y = 0 }, Maximum = { X = 1, Y = 0 } }) end)
+    pcall(function() tslot:SetAlignment({ X = 1, Y = 0 }) end)
+    tslot:SetAutoSize(true)
+    tslot:SetPosition({ X = -40.0, Y = 40.0 })
     refs.toast = toast
     opacity(toast, 0)
-
-    local divider = box("HMDivider", C.line, 0)
-    pad(cv:AddChildToVerticalBox(sized("HMDividerS", nil, 1.0, divider)), 0, 14, 0, 4)
-
-    refs.body = new("/Script/UMG.VerticalBox", "HMBodyV")
-    cv:AddChildToVerticalBox(refs.body)
-    refs.moreUp = text("HMMoreUp", 11, "Regular", C.dim)
-    refs.body:AddChildToVerticalBox(refs.moreUp)
-    for i = 1, UI.ROWS do rows[i] = buildRow(i, refs.body) end
-    refs.moreDown = text("HMMoreDown", 11, "Regular", C.dim)
-    pad(refs.body:AddChildToVerticalBox(refs.moreDown), 0, 4, 0, 0)
-
-    local spacer2 = box("HMContentSpacer", C.none, 0)
-    fill(cv:AddChildToVerticalBox(spacer2))
-
-    local chips = new("/Script/UMG.HorizontalBox", "HMChips")
-    pad(cv:AddChildToVerticalBox(chips), 0, 10, 0, 0)
-    local keys = { { "F7", "Close" }, { "Q  E", "Sections" }, { "Up  Down", "Select" }, { "Left  Right", "Change" },
-        { "Enter", "Run" }, { "Bksp", "Back" }, { "F", "Favourite" } }
-    for i, k in ipairs(keys) do chip(chips, k[1], k[2], i) end
 
     widget:AddToViewport(10000)
     widget:SetVisibility(1)
@@ -454,7 +462,6 @@ end
 -- Fully hands mouse and keyboard back to the game.
 local function releaseInput(pc)
     if not U.valid(pc) then return end
-    -- Unwind every ignore-look / ignore-move increment, whoever made it.
     for _ = 1, 64 do
         local ok, ignored = pcall(function() return pc:IsLookInputIgnored() end)
         if not ok or not ignored then break end
@@ -495,32 +502,32 @@ function UI.isOurs(obj)
 end
 
 local function applyScale()
-    local s = S.get("scale") or 1.0
+    local s = (S.get("scale") or 1.0) * state.pop
     for _, w in ipairs({ refs.frame, refs.shadow }) do
-        if U.valid(w) then w:SetRenderScale({ X = s * state.pop, Y = s * state.pop }) end
+        if U.valid(w) then
+            pcall(function() w:SetRenderTransformPivot({ X = 0.0, Y = 0.5 }) end)
+            w:SetRenderScale({ X = s, Y = s })
+        end
     end
 end
-
-state.pop = 1.0
 
 function UI.show(on, pc)
     if not U.valid(widget) and not UI.build(pc) then return end
     state.open = on
     if on then
-        widget:SetVisibility(0) -- Visible: receives mouse + wheel
+        widget:SetVisibility(0)
         blockInput(pc, true)
-        tween("win", 0.22, 0, 1, function(t)
-            opacity(refs.frame, t); opacity(refs.shadow, t * 0.9); opacity(refs.dim, t)
-            translate(refs.frame, (1 - t) * -28, 0); translate(refs.shadow, (1 - t) * -28, 8)
-            state.pop = 0.97 + 0.03 * t
+        tween("win", 0.2, 0, 1, function(t)
+            opacity(refs.frame, t); opacity(refs.shadow, t)
+            translate(refs.frame, (1 - t) * -36, 0); translate(refs.shadow, (1 - t) * -36, 0)
+            state.pop = 0.98 + 0.02 * t
             applyScale()
         end)
     else
         blockInput(pc, false)
-        tween("win", 0.14, 1, 0, function(t)
-            opacity(refs.frame, t); opacity(refs.shadow, t * 0.9); opacity(refs.dim, t)
-            state.pop = 0.98 + 0.02 * t
-            applyScale()
+        tween("win", 0.12, 1, 0, function(t)
+            opacity(refs.frame, t); opacity(refs.shadow, t)
+            translate(refs.frame, (1 - t) * -20, 0); translate(refs.shadow, (1 - t) * -20, 0)
         end, function() if not state.open and U.valid(widget) then widget:SetVisibility(1) end end)
     end
 end
@@ -548,7 +555,6 @@ local function poll(e)
     return entered, released
 end
 
--- Returns and clears { hoverRow, hoverNav, clickRow, clickNav }.
 function UI.takeEvents()
     local e = events
     events = {}
@@ -567,13 +573,13 @@ end
 
 local function applyRow(r)
     if r.kind == "heading" then return end
-    local base = U.lerpColor(C.card, C.cardHi, math.max(r.selT, r.hoverT * 0.5))
-    r.tile:SetBrushColor(base)
+    local hoverCol = U.lerpColor(tint(C.rowHover, 0), C.rowHover, r.hoverT)
+    r.tile:SetBrushColor(U.lerpColor(hoverCol, C.accentSoft, r.selT))
     opacity(r.bar, r.selT)
-    if U.valid(r.bar) then r.bar:SetRenderScale({ X = 1, Y = 0.3 + 0.7 * r.selT }) end
+    if U.valid(r.bar) then r.bar:SetRenderScale({ X = 1, Y = 0.4 + 0.6 * r.selT }) end
     if r.kind == "toggle" then
         r.track:SetBrushColor(U.lerpColor(C.track, C.accent, r.onT))
-        translate(r.knob, 18 * r.onT, 0)
+        translate(r.knob, 14 * r.onT, 0)
     end
 end
 
@@ -583,12 +589,41 @@ local function rowTween(i, field, target, dur)
     tween("row" .. i .. field, dur, r[field], target, function(v) r[field] = v; applyRow(r) end)
 end
 
+local RH = UI.ROW_H + 1 -- row height plus its 1px gap
+local wheel = { offset = 0, set = 0 }
+
+-- Keeps the ScrollBox in step with the rows main.lua chose to show.
+local function syncScrollBox(first, total)
+    if not U.valid(refs.scrollBox) then return end
+    local visible = math.min(UI.ROWS, total)
+    pcall(function()
+        refs.spaceTop:SetHeightOverride(math.max(0, first - 1) * RH)
+        refs.spaceBot:SetHeightOverride(math.max(0, total - (first - 1) - visible) * RH)
+    end)
+    local want = math.max(0, first - 1) * RH
+    if math.abs(want - wheel.offset) > RH * 0.5 then
+        pcall(function() refs.scrollBox:SetScrollOffset(want) end)
+        wheel.offset, wheel.set = want, want
+    end
+end
+
+local function setScroll(first, visible, total)
+    if not U.valid(refs.scroll) then return end
+    if total <= visible then vis(refs.scroll, false); return end
+    vis(refs.scroll, true)
+    local before = first - 1
+    local after = math.max(0, total - (first - 1) - visible)
+    fill(refs.sbTopSlot, math.max(0.0001, before))
+    fill(refs.sbThumbSlot, math.max(1, visible))
+    fill(refs.sbBotSlot, math.max(0.0001, after))
+end
+
 ------------------------------------------------------------------------
 -- Render
 -- model = {
---   role, version, nav = { { name, icon } }, tab, title, crumb, key,
+--   role, version, nav = { { name, icon } }, tab, section, title, crumb, desc, key,
 --   rows = { { kind, label, value, on, selected, disabled, danger, fav, typing } },
---   above, below }
+--   above, below, total }
 ------------------------------------------------------------------------
 
 function UI.render(m)
@@ -601,52 +636,40 @@ function UI.render(m)
     setText(refs.pillText, m.role, rc)
     setText(refs.version, m.version, C.dim)
 
-    -- Nav.
+    -- Section dock.
     for i, n in ipairs(nav) do
         local item = m.nav[i]
         if item then
             visBtn(n.btn, true)
             if n.iconFile ~= item.icon then
                 n.iconFile = item.icon
-                local tex = texture("icon_" .. item.icon .. ".png")
-                if tex then pcall(function() n.icon:SetBrushFromTexture(tex, false) end) end
+                setIcon(n.icon, "icon_" .. item.icon .. ".png")
             end
             local sel = i == m.tab
-            local col = sel and C.text or (n.hovered and C.text or C.muted)
-            setText(n.label, item.name, col)
-            setFont(n.label, 14, sel and "Bold" or "Regular")
-            pcall(function() n.icon:SetColorAndOpacity(sel and C.accent or col) end)
-            n.bg:SetBrushColor((n.hovered and not sel) and tint(C.white, 0.04) or C.none)
+            pcall(function() n.icon:SetColorAndOpacity(sel and C.accent or (n.hovered and C.text or C.muted)) end)
+            n.bg:SetBrushColor(sel and C.accentSoft or (n.hovered and tint(C.white, 0.06) or C.none))
         else
             visBtn(n.btn, false)
         end
     end
-    if state.tab ~= m.tab then
-        local target = (m.tab - 1) * (UI.NAV_H + UI.NAV_GAP)
-        local from = state.navY
-        state.tab = m.tab
-        tween("nav", 0.2, from, target, function(y)
-            state.navY = y
-            refs.indSlot:SetPosition({ X = 0.0, Y = y })
-        end)
-    end
 
-    -- Header.
+    -- Titles. Hovering a dock icon previews its section name.
+    local hoverName
+    for i, n in ipairs(nav) do if n.hovered and m.nav[i] then hoverName = m.nav[i].name end end
+    setText(refs.section, string.upper(hoverName or m.section or ""), C.accent)
     setText(refs.title, m.title, C.text)
     setText(refs.crumb, m.crumb, C.muted)
+    setText(refs.desc, m.desc or "", C.muted)
 
-    -- Page change: fade + slide the body in, snap row states.
     local pageChanged = state.contentKey ~= m.key
     if pageChanged then
         state.contentKey = m.key
-        tween("content", 0.18, 0, 1, function(t)
-            opacity(refs.body, t); translate(refs.body, 0, (1 - t) * 12)
-            opacity(refs.title, t); translate(refs.title, (1 - t) * 10, 0)
+        tween("content", 0.16, 0, 1, function(t)
+            opacity(refs.body, t); translate(refs.body, 0, (1 - t) * 8)
         end)
     end
-
-    setText(refs.moreUp, (m.above or 0) > 0 and string.format("%d more above", m.above) or "", C.dim)
-    setText(refs.moreDown, (m.below or 0) > 0 and string.format("%d more below", m.below) or "", C.dim)
+    setScroll((m.above or 0) + 1, UI.ROWS, m.total or 0)
+    syncScrollBox((m.above or 0) + 1, m.total or 0)
 
     for i, r in ipairs(rows) do
         local row = m.rows[i]
@@ -657,36 +680,37 @@ function UI.render(m)
             visBtn(r.btn, true)
             r.kind = "heading"
             r.tile:SetBrushColor(C.none)
-            r.tile:SetPadding({ Left = 2, Top = 0, Right = 2, Bottom = 0 })
-            r.tileS:SetHeightOverride(30.0)
             vis(r.bar, false); vis(r.trackS, false); vis(r.val, false); vis(r.fav, false)
             pad(r.ls, 0, 8, 0, 0)
-            setFont(r.label, 11, "Bold")
-            setText(r.label, string.upper(row.label or ""), C.accent)
+            setFont(r.label, 12, "Bold")
+            setText(r.label, string.upper(row.label or ""), C.dim)
         else
             visBtn(r.btn, true)
             local wasKind = r.kind
             r.kind = row.kind
-            r.tile:SetPadding({ Left = 12, Top = 0, Right = 12, Bottom = 0 })
-            r.tileS:SetHeightOverride(36.0)
             vis(r.bar, true)
             vis(r.fav, row.fav == true)
-            setFont(r.label, 14, row.selected and "Bold" or "Regular")
+            setFont(r.label, 16, row.selected and "Bold" or "Regular")
             local lc = row.disabled and C.dim or (row.danger and C.bad or C.text)
+            if row.kind == "info" then lc = C.muted end
             setText(r.label, row.label or "", lc)
-            pad(r.ls, (row.kind == "toggle" or row.fav) and 10 or 12, 0, 0, 0)
+            pad(r.ls, (row.kind == "toggle" or row.fav) and 8 or 10, 0, 0, 0)
             vis(r.trackS, row.kind == "toggle")
 
-            -- Right-hand value pill.
-            local v, vc, vb = row.value, C.accent, C.none
-            if row.kind == "action" and row.selected and not row.disabled then
-                v = row.verb or "RUN"
-                vc = row.danger and C.bad or C.accent
-                vb = tint(vc, 0.16)
+            -- Right-hand value.
+            local v, vc, vb = row.value, C.muted, C.none
+            if row.kind == "action" then
+                if row.selected and not row.disabled then
+                    v = row.verb or "RUN"
+                    vc = row.danger and C.bad or C.accent
+                    vb = tint(vc, 0.16)
+                else
+                    v = nil
+                end
             elseif row.kind == "page" then
-                v, vc = (v and (v .. "   >") or ">"), C.muted
+                v = v and (v .. "   >") or ">"
             elseif row.kind == "number" then
-                vb = tint(C.accent, 0.12)
+                vc, vb = C.accent, row.selected and tint(C.accent, 0.14) or C.none
             elseif row.kind == "search" then
                 local q = row.value or ""
                 if row.typing then
@@ -694,11 +718,10 @@ function UI.render(m)
                     vc, vb = C.text, tint(C.accent, 0.16)
                 else
                     v = q ~= "" and q or "Enter to type"
-                    vc, vb = q ~= "" and C.text or C.dim, C.control
+                    vc, vb = q ~= "" and C.text or C.dim, tint(C.white, 0.05)
                 end
-            elseif row.kind == "info" then
-                v = row.value
-                vc = C.muted
+            elseif row.kind == "toggle" then
+                v = nil
             end
             if row.disabled then vc, vb = C.dim, C.none end
             if v and v ~= "" then
@@ -709,7 +732,6 @@ function UI.render(m)
                 vis(r.val, false)
             end
 
-            -- Animated states.
             local selTarget = row.selected and 1 or 0
             local onTarget = row.on and 1 or 0
             local hoverTarget = r.hovered and 1 or 0
@@ -718,31 +740,29 @@ function UI.render(m)
                 r.selT, r.onT, r.hoverT = selTarget, onTarget, hoverTarget
                 applyRow(r)
             else
-                rowTween(i, "selT", selTarget, 0.12)
+                rowTween(i, "selT", selTarget, 0.10)
                 rowTween(i, "onT", onTarget, 0.14)
-                rowTween(i, "hoverT", hoverTarget, 0.10)
                 applyRow(r)
             end
         end
     end
 end
 
--- Toast message in the header. good = true (green) / false (red).
+-- Toast in the top right of the screen. good = true (green) / false (red).
 function UI.toast(msg, good)
     if not U.valid(widget) then return end
     local c = good and C.good or C.bad
-    refs.toast:SetBrushColor(tint(c, 0.16))
-    pcall(function() refs.toastDot:SetColorAndOpacity(c) end)
-    setText(refs.toastText, msg, c)
+    refs.toastBar:SetBrushColor(c)
+    setText(refs.toastText, msg, C.text)
     state.toastUntil = U.now() + 3.0
     state.toastShown = true
     tween("toast", 0.18, 0, 1, function(t)
-        opacity(refs.toast, t); translate(refs.toast, 0, (1 - t) * -8)
+        opacity(refs.toast, t); translate(refs.toast, (1 - t) * 24, 0)
     end)
 end
 
 ------------------------------------------------------------------------
--- Per-frame step: tweens, pulses, mouse polling, toast timeout
+-- Per-frame step (game thread only)
 ------------------------------------------------------------------------
 
 function UI.busy() return next(tweens) ~= nil end
@@ -762,22 +782,28 @@ function UI.step()
         if tw and tw.done then tw.done() end
     end
 
-    if not state.open then return end
-
-    -- Breathing glow on the logo and the role dot.
-    if S.get("animations") then
-        local p = 0.5 + 0.5 * math.sin(now * 2.4)
-        opacity(refs.glow, 0.35 + 0.45 * p)
-        opacity(refs.pillDot, 0.55 + 0.45 * p)
-    end
-
-    -- Toast timeout.
     if state.toastShown and now > state.toastUntil then
         state.toastShown = false
         tween("toast", 0.25, 1, 0, function(t) opacity(refs.toast, t) end)
     end
 
-    -- Mouse.
+    if not state.open then return end
+
+    if S.get("animations") then
+        local p = 0.5 + 0.5 * math.sin(now * 2.4)
+        opacity(refs.glow, 0.3 + 0.4 * p)
+        opacity(refs.pillDot, 0.55 + 0.45 * p)
+    end
+
+    -- Mouse wheel: report which row should now be first.
+    if U.valid(refs.scrollBox) then
+        local ok, o = pcall(function() return refs.scrollBox:GetScrollOffset() end)
+        if ok and type(o) == "number" and math.abs(o - wheel.offset) > 0.5 then
+            wheel.offset = o
+            events.scrollFirst = math.floor(o / RH + 0.5) + 1
+        end
+    end
+
     for i, n in ipairs(nav) do
         local entered, released = poll(n)
         if entered then events.hoverNav = i end
@@ -803,6 +829,7 @@ function UI.destroy()
     widget, tree = nil, nil
     blocked = false
     rows, nav, refs, tweens = {}, {}, {}, {}
+    wheel.offset, wheel.set = 0, 0
     state.contentKey, state.tab, state.open = nil, nil, false
 end
 

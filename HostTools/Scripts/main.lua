@@ -11,7 +11,7 @@ local UI = require("ui")
 local P = require("perf")
 local A = require("assets")
 
-local VERSION = "1.4.0"
+local VERSION = "1.5.0"
 
 ------------------------------------------------------------------------
 -- State
@@ -1358,7 +1358,63 @@ HOTKEY_ACTIONS = {
 -- Sections
 ------------------------------------------------------------------------
 
-local TABS = {
+-- Global search: every action, switch and value row in every section, one
+-- page deep. Long data lists (items, buffs, assets, tables, quests) are left
+-- out; they have their own search boxes.
+local TABS
+local SEARCH_SKIP = {}
+local searchIndex, searchAt = nil, -100
+
+local function buildSearchIndex()
+    local out = {}
+    local function add(items, path, depth)
+        for _, it in ipairs(items or {}) do
+            if it.kind == "page" then
+                if depth < 2 and not SEARCH_SKIP[it.page] then
+                    local ok, pg = pcall(it.page, table.unpack(it.args or {}))
+                    if ok and pg then add(pg.items, path .. "  /  " .. it.label, depth + 1) end
+                end
+                out[#out + 1] = { item = it, path = path }
+            elseif it.kind == "action" or it.kind == "toggle" or it.kind == "number" then
+                out[#out + 1] = { item = it, path = path }
+            end
+        end
+    end
+    for _, t in ipairs(TABS) do
+        if not SEARCH_SKIP[t.page] then
+            local ok, pg = pcall(t.page, table.unpack(t.args or {}))
+            if ok and pg then add(pg.items, t.name, 1) end
+        end
+    end
+    return out
+end
+
+function Pages.search()
+    local top = stack[#stack]
+    local q = top and top.query or ""
+    if not searchIndex or U.now() - searchAt > 5 then searchIndex, searchAt = buildSearchIndex(), U.now() end
+    local items = { search(top) }
+    if q == "" then
+        items[#items + 1] = info("Type to search every section. Long lists like items and assets have their own search.")
+    else
+        local n = 0
+        for _, e in ipairs(searchIndex) do
+            if U.matches(e.item.label or "", q) then
+                local copy = {}
+                for k, v in pairs(e.item) do copy[k] = v end
+                copy.note = e.path .. ((e.item.note and ("  -  " .. e.item.note)) or "")
+                if copy.kind ~= "number" then copy.value = e.path end
+                items[#items + 1] = copy
+                n = n + 1
+                if n >= 120 then break end
+            end
+        end
+        if n == 0 then items[#items + 1] = info("Nothing matches \"" .. q .. "\".") end
+    end
+    return { title = "Search everything", items = items }
+end
+
+TABS = {
     { name = "Players", icon = "players", page = Pages.players },
     { name = "Me", icon = "me", page = Pages.me },
     { name = "Party", icon = "party", page = Pages.party },
@@ -1377,6 +1433,13 @@ local TABS = {
 ------------------------------------------------------------------------
 -- Navigation
 ------------------------------------------------------------------------
+
+for _, p in ipairs({ Pages.items, Pages.itemCat, Pages.buffs, Pages.buffCat, Pages.buffTarget, Pages.quest,
+    Pages.quests, Pages.assets, Pages.assetCat, Pages.tables, Pages.dataTable, Pages.globals, Pages.global,
+    Pages.creatures, Pages.player, Pages.typed, Pages.perks, Pages.upgrades, Pages.tutorials, Pages.pet,
+    Pages.spot, Pages.profile, Pages.hotkeys, Pages.search, Pages.chat }) do
+    if p then SEARCH_SKIP[p] = true end
+end
 
 local function selectable(it) return it ~= nil and it.kind ~= "heading" end
 
@@ -1491,7 +1554,7 @@ local function render()
     for i = first, math.min(n, first + visible - 1) do
         local it = pg.items[i]
         local value = it.value
-        if it.kind == "number" then value = "<   " .. it.get() .. "   >" end
+        if it.kind == "number" then value = "<  " .. it.get() .. "  >" end
         rows[#rows + 1] = {
             kind = it.kind, label = it.label, value = value, verb = it.verb,
             on = it.kind == "toggle" and it.get() == true,
@@ -1510,16 +1573,15 @@ local function render()
     local crumbs = { TABS[tab].name }
     for i = 2, #stack do crumbs[#crumbs + 1] = stack[i].title or "..." end
     local sel = pg.items[top.sel]
-    local crumb = (sel and sel.note) or pg.crumb or (#crumbs > 1 and table.concat(crumbs, "   /   ") or nil)
-    if not crumb then
-        local count = #G.players()
-        crumb = string.format("%d player%s in this game", count, count == 1 and "" or "s")
-    end
+    local count = #G.players()
+    local crumb = table.concat(crumbs, "  /  ") .. string.format("      %d player%s", count, count == 1 and "" or "s")
+    local desc = (sel and sel.note) or pg.crumb or ""
+    if sel and sel.disabled and sel.reason then desc = sel.reason end
 
     UI.render({
-        role = role, version = "v" .. VERSION, nav = navItems, tab = tab,
-        title = pg.title, crumb = crumb, key = tostring(tab) .. "/" .. #stack .. "/" .. tostring(top),
-        rows = rows, above = first - 1, below = math.max(0, n - (first + visible - 1)),
+        role = role, version = "v" .. VERSION, nav = navItems, tab = tab, section = TABS[tab].name,
+        title = pg.title, crumb = crumb, desc = desc, key = tostring(tab) .. "/" .. #stack .. "/" .. tostring(top),
+        rows = rows, above = first - 1, below = math.max(0, n - (first + visible - 1)), total = n,
     })
 end
 
@@ -1626,6 +1688,11 @@ local function bind(key, fn, opts)
 end
 
 bind(Key.F7, function() setOpen(not open) end)
+bind(Key.TAB, function()
+    if typing() or capture then return end
+    push(Pages.search)
+    stack[#stack].typing = true
+end, { needsOpen = true })
 bind(Key.ESCAPE, function()
     if capture then capture = nil; return end
     if typing() then stack[#stack].typing = false; return end
@@ -1687,15 +1754,44 @@ end, { needsOpen = true })
 
 -- ~60 fps while open or animating: tweens, mouse, ESP.
 local espTick = 0
-LoopAsync(16, function()
-    if not open and not S.get("esp") and not UI.busy() then return false end
-    U.game(function()
+-- Every loop runs on the game thread. Touching menu state from UE4SS's async
+-- thread raced the game thread, corrupted the Lua state and crashed UE4SS.
+local function gameLoop(ms, fn)
+    local body = function()
+        local ok, err = pcall(fn)
+        if not ok then U.log("loop error: %s", tostring(err)) end
+        return false
+    end
+    if LoopInGameThreadWithDelay then
+        LoopInGameThreadWithDelay(ms, body)
+    else
+        LoopAsync(ms, function() ExecuteInGameThread(body); return false end)
+    end
+end
+
+gameLoop(16, function()
+    if not open and not S.get("esp") and not UI.busy() then return end
+    do
         UI.step()
         if open then
             local e = UI.takeEvents()
             local changed = e.hoverNav ~= nil
             if e.clickNav and not lmbSeen then openTab(e.clickNav); changed = true end
             local top, pg = current()
+            if top and e.scrollFirst then
+                -- Wheel scrolled the list: move the view, keep the selection inside it.
+                local n = #pg.items
+                local first = U.clamp(e.scrollFirst, 1, math.max(1, n - UI.ROWS + 1))
+                view.first, view.top = first, top
+                local last = math.min(n, first + UI.ROWS - 1)
+                if top.sel < first or top.sel > last then
+                    local pick = top.sel < first and first or last
+                    local dir = top.sel < first and 1 or -1
+                    while pick >= first and pick <= last and not selectable(pg.items[pick]) do pick = pick + dir end
+                    if pick >= first and pick <= last then top.sel = pick end
+                end
+                changed = true
+            end
             if top and e.hoverRow then
                 local i = view.first + e.hoverRow - 1
                 if selectable(pg.items[i]) and top.sel ~= i then top.sel = i; changed = true end
@@ -1715,8 +1811,7 @@ LoopAsync(16, function()
                 UI.updateESP(G.espTargets(), S.get("espDistance"), S.get("espHealth"), ok and scale or 1.0)
             end
         end
-    end)
-    return false
+    end
 end)
 
 -- Switches re-apply 4x a second; remembered switches apply once per character.
@@ -1732,8 +1827,8 @@ local function onMapChange()
     releaseAt = {}
 end
 
-LoopAsync(250, function()
-    U.game(function()
+gameLoop(250, function()
+    do
         -- New local controller = new map/session: drop stale state.
         local pc = me()
         local addr = pc and pc:GetAddress() or nil
@@ -1774,8 +1869,7 @@ LoopAsync(250, function()
             UI.keepFocus(me())
             render()
         end
-    end)
-    return false
+    end
 end)
 
 -- Widgets die on map change. The controller check in the 250 ms loop catches it;
