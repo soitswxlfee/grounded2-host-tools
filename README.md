@@ -31,20 +31,23 @@ While the menu is open, the game gets none of your input and you can't be hurt. 
 - **Players:** pick anyone in the game.
   - *Protect:* god mode, no hunger or thirst, infinite stamina, infinite breath, heal, revive, remove all status effects.
   - *Perks:* set how many perks they can equip.
+  - *Comfort:* self-revives, food never spoils in their pockets, rest speed.
   - *Give:* items and buffs.
   - *Move:* teleport to them, bring them to you, freeze, launch.
   - *Troll:* hurt, starve, clear inventory, kill, kick.
 - **Me**
   - *Survival:* god mode, food, stamina, breath, full restore, hunger can't kill, ignore temperature, wide interaction, remove status effects.
   - *Body:* jump height, gravity, size, perk slots, resource survey slots.
+  - *Comfort:* self-revives, food never spoils in your pockets, rest speed, day and night UI colour themes.
   - *Movement:* fly, ghost, move speed, saved spots.
   - *Gear:* one-hit kills, omni-tool tier, enhancement level, tame nearest.
   - *Camera:* free camera, hide HUD, no camera shake.
-- **Party:** teleport everyone to you, heal/revive/god/unfreeze everyone, recover backpacks, complete party quests, upgrade points, repair all.
+- **Party:** send a chat message (optionally read aloud), stop food spoiling in every container, teleport everyone to you, heal/revive/god/unfreeze everyone, recover backpacks, complete party quests, upgrade points, repair all.
 - **Spawn**
   - Any loaded creature, with a count.
   - Spawn and ride 7 mounts at a chosen tier, plus birds.
   - Mount and buggy tools.
+  - *Pets:* every tamed creature in the world: summon, max happiness, make any pet rideable, rename, call over, follow or roam, send home.
   - Raid controls: raids on or off, warning, cooldown, threat, end raid.
   - Clear out creatures.
 - **Build:** building switches the developers left in the game.
@@ -53,7 +56,7 @@ While the menu is open, the game gets none of your input and you can't be hurt. 
   - *Hidden:* meta buildings, building customisation, prototype crenellated walls and short roofs, placement debug views.
 - **Items:** search across about 2,700 items, favourites, quantity, and give or drop at someone's feet.
 - **Buffs:** search across about 2,000 status effects (smoothies, mutations, trinkets) and apply them to anyone, with favourites.
-- **World:** time, time speed, slow motion, month and day (seasonal content), respawn resources, clear an area, reveal the map, arachnophobia mode.
+- **World:** time, jump to any day and hour, time speed, slow motion, month and day (seasonal content), respawn resources, clear an area, reveal the map, arachnophobia mode.
   - *World rules:* the game's own custom-game settings, changed live: difficulty, what happens on death, 21 rule switches (free crafting, encounters, creatures ignore players, integrity, stamina, friendly fire, durability, spoiling, damage, pets can't die and more) and 7 rate multipliers.
   - *Game mode:* switch between Normal, Relaxed, Hard, Custom and the Creative, Creative with creatures and Inventor modes found in the game's code. Set the New Game+ level.
   - *Map:* map fog, every chip and receiver on the map, respawn at any outpost, alternate repair mode, diving deck unlock.
@@ -64,6 +67,8 @@ While the menu is open, the game gets none of your input and you can't be hurt. 
 - **Dev:** developer tools left in the game.
   - *Debug views:* developer fly camera, freeze everything but players, creature spawn points, actor placement, raid wave stats, creature numbers, third-person camera.
   - *Hidden features:* the game's 18 `Feature.*` switches, including 4 unfinished prototype screens (inventory, mutation grid, omni-tool upgrades) and the aim-assist switches.
+  - *Asset browser:* all 6,491 Blueprints in the game files in 251 folders, searchable. Creatures spawn as creatures (including ones you never meet in normal play), screens open, and anything else is placed in front of you.
+  - *Data tables:* all 345 data tables, including the developers' early "FP" tables. Rows can be used directly: give items, apply effects, start quests, unlock perks, upgrades and recipes, show tutorials.
   - *Dev worlds:* travel (alone or with the party) to the 8 levels in the game files, including the Observation test yard and four creative arenas (Sandbox, Grasslands, Flatland, Blank slate).
   - *Dev assets:* spawn the test helicopter, debug sword, placeholder item and test terrarium shutter; open the developers' debug actions and debug items screens.
   - *Developer commands:* the developers' `oei.*` commands: string IDs on all text, text review mode, play a chatter line, chatter debugging.
@@ -84,7 +89,7 @@ While the menu is open, the game gets none of your input and you can't be hurt. 
 
 Item, buff, quest and creature lists are read from the game's own data tables while it runs, so they stay current after game updates. Settings are saved in `HostTools/settings.lua`.
 
-How the hidden switches were found: the game's console variables and commands come from the strings in `Grounded2Steam-Win64-Shipping.exe`, their default values from disassembling where each one is registered, and everything else from the UE4SS reflection dump of the game's classes.
+How the hidden switches were found: `tools/make_assets.py` reads the game's IoStore index (`Augusta-Windows_0_P.utoc`) to list every asset; re-run it after a game update. The rest: the game's console variables and commands come from the strings in `Grounded2Steam-Win64-Shipping.exe`, their default values from disassembling where each one is registered, and everything else from the UE4SS reflection dump of the game's classes.
 
 Paid content (the Founder's Pack and other store packs) and achievements are deliberately left out.
 

@@ -9,8 +9,9 @@ local G = require("game")
 local D = require("data")
 local UI = require("ui")
 local P = require("perf")
+local A = require("assets")
 
-local VERSION = "1.3.0"
+local VERSION = "1.4.0"
 
 ------------------------------------------------------------------------
 -- State
@@ -29,6 +30,7 @@ local V = {                 -- values the number rows step through
     editMode = 0, animRate = 1, globalValue = 1, perkTier = 1, burgle = 5, radius = 1000,
     jump = 1, gravity = 1, size = 1, perkSlots = 6, ngPlus = 1, gameMode = 4, creatureVar = 0, survey = 10,
     difficulty = 1, death = 1, travel = "Just me",
+    tts = false, revives = 3, rest = 1, theme = 0, day = 1,
 }
 local LISTS = {
     qty = { 1, 5, 10, 25, 50, 100, 250, 999 },
@@ -62,6 +64,9 @@ local LISTS = {
     difficulty = { 0, 1, 2 },
     death = { 0, 1, 2, 3 },
     mult = { 0, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 5, 10 },
+    revives = { 0, 1, 2, 3, 5, 10, 99 },
+    rest = { 0.5, 1, 2, 5, 10 },
+    theme = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 },
 }
 local EDIT_MODES = { [0] = "Off", [1] = "Preview", [2] = "Edit" }
 local meFlags = {}          -- cheat-manager switches on me: fly, ghost, spectator, ...
@@ -226,6 +231,14 @@ function Pages.player(name)
             if not q then return false, "Player left" end
             return G.setPerkSlots(q.pc, V.perkSlots)
         end),
+        H("Comfort"),
+        num("Self-revives", "revives"),
+        act("Apply self-revives", with(function(pc) return G.setAutoRevives(pc, V.revives) end)),
+        act("Food never spoils in their pockets", with(function(pc) return G.setBackpackSpoil(pc, true) end)),
+        liveChoice("Rest speed", "rest", "x%s", function(v)
+            local q = G.findPlayer(name); if not q then return false, "Player left" end
+            return G.setRestRate(q.pc, v + 0.0)
+        end),
         H("Give"),
         host(page("Give items", Pages.items, { name })),
         host(page("Give buffs", Pages.buffs, { name })),
@@ -275,6 +288,17 @@ function Pages.me()
             G.cheat("SetMaxSurveyedResourcesMarkers", V.survey)
             return G.cheat("SetMaxSurveyedResources", V.survey)
         end),
+        H("Comfort"),
+        num("Self-revives", "revives"),
+        act("Apply self-revives", function() return G.setAutoRevives(me(), V.revives) end,
+            { note = "How many times you get back up on your own after going down." }),
+        toggle("Food never spoils in my pockets", function()
+            local pawn = G.myPawn(); return pawn ~= nil and U.valid(pawn.InventoryComponent) and pawn.InventoryComponent.bSuspendItemSpoiling == true
+        end, function(v) return G.setBackpackSpoil(me(), v) end),
+        liveChoice("Rest speed", "rest", "x%s", function(v) return G.setRestRate(me(), v + 0.0) end, "How fast sleeping and resting restore you."),
+        num("UI colour theme", "theme"),
+        act("Apply as day theme", function() return G.setTheme(me(), V.theme, false) end),
+        act("Apply as night theme", function() return G.setTheme(me(), V.theme, true) end),
         H("Movement"),
         meCheatToggle("Fly", "fly", "Fly", "Walk"),
         meCheatToggle("Ghost (through walls)", "ghost", "Ghost", "Walk"),
@@ -357,6 +381,9 @@ function Pages.party()
         act("God mode on for everyone", all(function(pc) return G.setFlag(pc, "god", true) end, "God mode on for")),
         act("God mode off for everyone", all(function(pc) return G.setFlag(pc, "god", false) end, "God mode off for")),
         act("Unfreeze everyone", all(function(pc) return G.setFlag(pc, "frozen", false) end, "Unfroze")),
+        page("Send a party chat message", Pages.chat),
+        act("Stop food spoiling in every container", function() return G.setAllStorageSpoil(true) end),
+        act("Let food spoil again everywhere", function() return G.setAllStorageSpoil(false) end),
         H("Progress"),
         cheat("Recover dropped backpacks", "RecoverBackpacks"),
         cheat("Complete active party quests", "CompleteActivePartyQuests", false),
@@ -392,6 +419,7 @@ function Pages.spawn()
     end
     for _, it in ipairs({
         H("Mounts and buggies"),
+        page("Pets", Pages.pets),
         cheat("Revive my mount", "ReviveMount"),
         cheat("Refill mount ammo", "FullRefillMountAmmoHolder"),
         meCheatToggle("Buggy god mode", "buggyGod", "ToggleBuggyGod", "ToggleBuggyGod"),
@@ -571,6 +599,10 @@ function Pages.world()
         num("Time speed", "timeSpeed", "x%s"),
         act("Apply time speed", function() return G.cheat("TimeSpeed", V.timeSpeed + 0.0) end),
         cheat("Skip 6 hours", "AdvanceTimeByHours", 6),
+        { kind = "number", label = "Day", get = function() return tostring(V.day) end,
+            step = function(d) V.day = math.max(1, V.day + d) end },
+        act("Jump to that day and hour", function() return G.forceTime(V.day, V.hour) end,
+            { note = "Uses the calendar's own ForceSetTimeOfDay. Day counts from the start of the world." }),
         num("Slow motion", "slomo", "x%s"),
         act("Apply slow motion", function() return G.cheat("Slomo", V.slomo + 0.0) end),
         H("Calendar"),
@@ -879,6 +911,173 @@ function Pages.devAssets()
     return { title = "Dev assets", items = items, crumb = "Test and debug assets found in the game's package index." }
 end
 
+-- Asset browser ------------------------------------------------------------
+
+local function assetRow(folder, name, cat)
+    local it = act(U.pretty(name), function() return G.useAsset(folder, name, V.spawnCount) end,
+        { verb = "USE", note = folder .. "/" .. name })
+    if cat then it.value = cat end
+    return it
+end
+
+function Pages.assets()
+    local top = stack[#stack]
+    local q = top and top.query or ""
+    local items = { search(top), num("How many (creatures)", "spawnCount") }
+    if q ~= "" then
+        items[#items + 1] = H("Results")
+        local n = 0
+        for _, c in ipairs(A.blueprints) do
+            for _, f in ipairs(c[2]) do
+                for _, name in ipairs(f[2]) do
+                    if U.matches(name, q) or U.matches(U.pretty(name), q) then
+                        items[#items + 1] = assetRow(f[1], name, c[1])
+                        n = n + 1
+                        if n >= 150 then break end
+                    end
+                end
+                if n >= 150 then break end
+            end
+            if n >= 150 then break end
+        end
+        if n == 0 then items[#items + 1] = info("Nothing matches.") end
+    else
+        items[#items + 1] = H("Folders")
+        for i, c in ipairs(A.blueprints) do
+            local count = 0
+            for _, f in ipairs(c[2]) do count = count + #f[2] end
+            items[#items + 1] = page(c[1], Pages.assetCat, { i }, tostring(count))
+        end
+    end
+    return { title = "Asset browser", items = items,
+        crumb = "Every Blueprint in the game files. Creatures spawn as creatures, screens open, other actors are placed in front of you." }
+end
+
+function Pages.assetCat(i)
+    local c = A.blueprints[i]
+    local items = { num("How many (creatures)", "spawnCount") }
+    for _, f in ipairs(c[2]) do
+        items[#items + 1] = H((f[1]:gsub("^/Game/", "")))
+        for _, name in ipairs(f[2]) do items[#items + 1] = assetRow(f[1], name) end
+    end
+    return { title = c[1], items = items }
+end
+
+-- Data table browser ---------------------------------------------------------
+
+function Pages.tables()
+    local top = stack[#stack]
+    local q = top and top.query or ""
+    local items = { search(top) }
+    local n = 0
+    for _, c in ipairs(A.tables) do
+        local header = false
+        for _, f in ipairs(c[2]) do
+            for _, name in ipairs(f[2]) do
+                if q == "" or U.matches(name, q) or U.matches(c[1], q) then
+                    if not header then items[#items + 1] = H(c[1]); header = true end
+                    items[#items + 1] = page(U.pretty(name), Pages.dataTable, { f[1], name })
+                    n = n + 1
+                end
+            end
+        end
+    end
+    if n == 0 then items[#items + 1] = info("Nothing matches.") end
+    return { title = "Data tables", items = items,
+        crumb = "Every data table in the game files, including the developers' early \"FP\" tables. Open one to use its rows." }
+end
+
+local function tableAction(struct, dt, row)
+    local cat = { table = dt }
+    if struct == "BaseItemData" then return "GIVE", function() return G.giveItem(me(), cat, row, V.qty) end end
+    if struct == "StatusEffectData" then return "APPLY", function() return G.buff(me(), cat, row) end end
+    if struct == "QuestData" then return "START", function() return G.cheat("StartQuest", row) end end
+    if struct == "PerkData" then return "UNLOCK", function() return G.cheat("UnlockPerkTier", row, V.perkTier) end end
+    if struct == "PlayerUpgradeData" then return "UNLOCK", function() return G.cheat("UnlockPlayerUpgrade", row) end end
+    if struct == "TutorialData" then return "SHOW", function() return G.cheat("ViewTutorial", row) end end
+    if struct:find("Recipe") then return "UNLOCK", function() return G.cheat("UnlockRecipe", row) end end
+    return nil
+end
+
+local tableCache = {}
+function Pages.dataTable(folder, name)
+    local key = folder .. "/" .. name
+    -- Loaded tables aren't kept alive by the game, so re-check each time.
+    if tableCache[key] and not U.valid(tableCache[key].dt) then tableCache[key] = nil end
+    if not tableCache[key] then
+        local dt, rows, struct = G.loadTable(folder, name)
+        tableCache[key] = { dt = dt, rows = rows or {}, struct = struct or "" }
+        D.reset() -- newly loaded item and buff tables show up in the Items and Buffs tabs too
+    end
+    local t = tableCache[key]
+    if not t.dt then return { title = U.pretty(name), items = { info("This table couldn't be loaded.") } } end
+    local top = stack[#stack]
+    local q = top and top.query or ""
+    local items = { search(top) }
+    if t.struct == "BaseItemData" then items[#items + 1] = num("Quantity", "qty") end
+    if t.struct == "PerkData" then items[#items + 1] = num("Tier", "perkTier") end
+    items[#items + 1] = H(#t.rows .. " rows")
+    local n = 0
+    for _, row in ipairs(t.rows) do
+        if U.matches(row, q) or U.matches(U.pretty(row), q) then
+            local verb, fn = tableAction(t.struct, t.dt, row)
+            if fn then items[#items + 1] = act(U.pretty(row), fn, { verb = verb, note = row })
+            else items[#items + 1] = info(row) end
+            n = n + 1
+            if n >= 300 then items[#items + 1] = info("Showing the first 300. Search to narrow it down."); break end
+        end
+    end
+    return { title = U.pretty(name), items = items, crumb = "Row type: " .. (t.struct ~= "" and t.struct or "unknown") }
+end
+
+-- Pets -------------------------------------------------------------------------
+
+function Pages.pets()
+    local items = {
+        H("Active pet"),
+        cheat("Tame the nearest creature", "TameNearest"),
+        act("Call my pet over", function() return G.petCall("ServerWhistle"), "Whistled" end),
+        act("Switch follow / roam", function() return G.petCall("ServerCycleActivePetBehavior"), "Pet behaviour switched" end),
+        act("Send my pet home", function() return G.petCall("ServerTrySendPetHome"), "Sent home" end),
+        cheat("Knock out my pet", "IncapacitateCurrentPet"),
+        H("All tamed creatures in this world"),
+    }
+    local list = G.pets()
+    for i, p in ipairs(list) do
+        items[#items + 1] = page(p.name, Pages.pet, { i }, string.format("happiness %d", math.floor((p.happiness or 0) + 0.5)))
+    end
+    if #list == 0 then items[#items + 1] = info("No tamed creatures yet.") end
+    return { title = "Pets", items = items }
+end
+
+function Pages.pet(i)
+    local p = G.pets()[i]
+    if not p then return { title = "Pet", items = { info("That pet is gone.") } } end
+    local d = p.data
+    return { title = p.name, items = {
+        H("Pet"),
+        info("Happiness", string.format("%.0f of %.0f", p.happiness or 0, G.maxHappiness())),
+        act("Summon to me", function() return G.petCall("ServerSummonPet", d), "Summoning " .. p.name end, { verb = "SUMMON" }),
+        act("Max happiness", function() d.RawHappinessValue = G.maxHappiness(); return true, p.name .. " is as happy as can be" end),
+        toggle("Rideable", function() return d.bIsPetMountable == true end,
+            function(v) d.bIsPetMountable = v; return true, p.name .. (v and " can be ridden" or " can't be ridden") end),
+        page("Rename", Pages.typed, { "Rename to", "Type the new name.", "__petrename:" .. i, "RENAME" }),
+    } }
+end
+
+-- Chat -------------------------------------------------------------------------
+
+function Pages.chat()
+    local top = stack[#stack]
+    local q = top and top.query or ""
+    local items = { search(top),
+        toggle("Read it out loud (text to speech)", function() return V.tts == true end, function(v) V.tts = v; return true, v and "Text to speech on" or "Text to speech off" end),
+        H("Send") }
+    if q == "" then items[#items + 1] = info("Press Enter on the box above and type your message.")
+    else items[#items + 1] = act("Send \"" .. q .. "\"", function() return G.chat(q, V.tts) end, { verb = "SEND" }) end
+    return { title = "Party chat", items = items }
+end
+
 function Pages.devCommands()
     local function cmd(label, c, note)
         return act(label, function() return P.exec(c), label end, { note = note or c })
@@ -903,6 +1102,13 @@ function Pages.typed(title, crumb, fnName, verb)
         items[#items + 1] = info("Press Enter on the box above and type the name.")
     else
         items[#items + 1] = act(string.format("%s \"%s\"", title, q), function()
+            local petIndex = fnName:match("^__petrename:(%d+)$")
+            if petIndex then
+                local p = G.pets()[tonumber(petIndex)]
+                if not p then return false, "That pet is gone" end
+                G.petCall("ServerRenamePetData", p.data, FText(q))
+                return true, "Renamed to " .. q
+            end
             if fnName:sub(1, 2) == "__" then return P.exec(fnName:sub(3) .. " " .. q), title .. " " .. q end
             return G.cheat(fnName, q)
         end, { verb = verb or "RUN" })
@@ -923,6 +1129,8 @@ function Pages.dev()
         cheat("Switch to third-person camera", "SetCameraDisplayModeThirdPerson"),
         cvarToggle("Show creature numbers", "UI.DebugDrawDebugCreatureNumbers", "A debug readout of how many creatures are loaded."),
         H("Hidden"),
+        page("Asset browser (every Blueprint)", Pages.assets),
+        page("Data tables (every table)", Pages.tables),
         page("Dev worlds", Pages.devWorlds),
         page("Dev assets", Pages.devAssets),
         page("Hidden features", Pages.features),

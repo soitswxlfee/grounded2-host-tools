@@ -682,7 +682,7 @@ function G.spawnDevActor(entry)
 end
 
 G.devWidget = nil
-function G.toggleDevWidget(entry)
+function G.toggleDevWidget(entry, preloaded)
     local pc = G.localPC()
     if not pc then return false, "No player" end
     if U.valid(G.devWidget) then
@@ -691,7 +691,7 @@ function G.toggleDevWidget(entry)
         pcall(function() pc.bShowMouseCursor = false end)
         return true, "Closed the dev screen"
     end
-    local cls = loadClass(entry[1])
+    local cls = preloaded or loadClass(entry[1])
     if not cls then return false, "Couldn't load " .. entry[2] end
     local lib = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
     local w = lib:Create(pc, cls, pc)
@@ -700,6 +700,175 @@ function G.toggleDevWidget(entry)
     G.devWidget = w
     pcall(function() pc.bShowMouseCursor = true end)
     return true, "Opened " .. entry[2] .. ". Run it again to close."
+end
+
+------------------------------------------------------------------------
+-- Asset browser: load any Blueprint from the game files and use it.
+------------------------------------------------------------------------
+
+local function isA(cls, scriptPath)
+    local base = StaticFindObject(scriptPath)
+    if not U.valid(base) then return false end
+    local ok, r = pcall(function() return cls:GetCDO():IsA(base) end)
+    return ok and r == true
+end
+
+-- What a loaded class can do: "creature", "widget", "actor" or nil.
+function G.assetKind(cls)
+    if isA(cls, "/Script/Maine.SurvivalCreature") then return "creature" end
+    if isA(cls, "/Script/UMG.UserWidget") then return "widget" end
+    if isA(cls, "/Script/Engine.Actor") then return "actor" end
+    return nil
+end
+
+function G.useAsset(folder, name, count)
+    local path = string.format("%s/%s.%s_C", folder, name, name)
+    local cls = loadClass(path)
+    if not cls then return false, "Couldn't load " .. name end
+    local kind = G.assetKind(cls)
+    local label = U.pretty(name)
+    if kind == "creature" then
+        return G.spawnCreature({ cls = cls, name = label }, count or 1)
+    elseif kind == "widget" then
+        return G.toggleDevWidget({ path, label }, cls)
+    elseif kind == "actor" then
+        return G.spawnDevActor({ path, label })
+    end
+    return false, label .. " is data, not something you can place"
+end
+
+-- Loads a data table by asset path. Returns the table and its row names.
+function G.loadTable(folder, name)
+    local path = string.format("%s/%s.%s", folder, name, name)
+    local dt = StaticFindObject(path)
+    if not U.valid(dt) then
+        pcall(function() LoadAsset(path) end)
+        dt = StaticFindObject(path)
+    end
+    if not U.valid(dt) then return nil end
+    local rows = {}
+    pcall(function()
+        local out = {}
+        StaticFindObject("/Script/Engine.Default__DataTableFunctionLibrary"):GetDataTableRowNames(dt, out)
+        for i = 1, #out do rows[#rows + 1] = U.str(out[i]) end
+    end)
+    table.sort(rows)
+    local struct = ""
+    pcall(function() struct = U.str(dt.RowStruct:GetFName()) end)
+    return dt, rows, struct
+end
+
+------------------------------------------------------------------------
+-- Pets
+------------------------------------------------------------------------
+
+function G.petMaster()
+    local me = G.myPawn()
+    if not me then return nil end
+    local pm = me.PetMasterComponent
+    if U.valid(pm) then return pm end
+    return nil
+end
+
+-- Every tamed creature in this world: { data, name, happiness, mountable }.
+function G.pets()
+    local out = {}
+    for _, d in ipairs(FindAllOf("TamedCreatureData") or {}) do
+        if U.valid(d) then
+            local name = U.str(d.CustomPetName)
+            if name == "" then name = U.str(d.DefaultPetName) end
+            if name == "" then pcall(function() name = U.pretty(U.str(d.PetCharacterData.RowName)) end) end
+            if name == "" then name = "Pet" end
+            out[#out + 1] = { data = d, name = name, happiness = d.RawHappinessValue, mountable = d.bIsPetMountable }
+        end
+    end
+    table.sort(out, function(a, b) return a.name < b.name end)
+    return out
+end
+
+function G.maxHappiness()
+    local t = FindFirstOf("GlobalTamingData")
+    local best = 0
+    if U.valid(t) then
+        pcall(function()
+            t.HappinessSteps:ForEach(function(_, s)
+                local m = s:get().MaxHappiness
+                if m > best then best = m end
+            end)
+        end)
+    end
+    return best > 0 and best or 100.0
+end
+
+function G.petCall(fn, ...)
+    local pm = G.petMaster()
+    if not pm then return false, "No character" end
+    local args = { ... }
+    pm[fn](pm, table.unpack(args))
+    return true
+end
+
+------------------------------------------------------------------------
+-- Chat, comfort and other small switches
+------------------------------------------------------------------------
+
+function G.chat(text, tts)
+    local pc = G.localPC()
+    if not pc or not U.valid(pc.PlayerState) then return false, "No player" end
+    pc.PlayerState:ServerSendChatMessage(text, tts == true)
+    return true, "Sent: " .. text
+end
+
+function G.setAutoRevives(pc, n)
+    local hc = need(pc).HealthComponent
+    if not U.valid(hc) then return false, "No health component" end
+    hc.AutoReviveMaxCount = n
+    hc.AutoReviveCount = 0
+    return true, string.format("%s gets %d self-revives", G.playerName(pc), n)
+end
+
+function G.setBackpackSpoil(pc, frozen)
+    local inv = need(pc).InventoryComponent
+    if not U.valid(inv) then return false, "No inventory" end
+    inv.bSuspendItemSpoiling = frozen
+    return true, (frozen and "Food won't spoil in " or "Food spoils normally in ") .. G.playerName(pc) .. "'s pockets"
+end
+
+-- Freezes spoiling in every storage container in the world.
+function G.setAllStorageSpoil(frozen)
+    local n = 0
+    for _, inv in ipairs(FindAllOf("InventoryComponent") or {}) do
+        if U.valid(inv) and pcall(function() inv.bSuspendItemSpoiling = frozen end) then n = n + 1 end
+    end
+    return true, string.format("%s spoiling in %d containers", frozen and "Stopped" or "Restored", n)
+end
+
+function G.setRestRate(pc, mult)
+    local sc = need(pc).SurvivalComponent
+    if not U.valid(sc) then return false, "No survival component" end
+    sc.RestRateMultiplier = mult
+    return true, string.format("Rest speed x%s for %s", tostring(mult), G.playerName(pc))
+end
+
+function G.setTheme(pc, index, night)
+    local ps = pc.PlayerState
+    if not U.valid(ps) then return false, "No player state" end
+    if night then ps:ServerSetNightUIThemeByIndex(index) else ps:ServerSetUIThemeByIndex(index) end
+    return true, string.format("%s theme %d for %s", night and "Night" or "Day", index, G.playerName(pc))
+end
+
+function G.forceTime(day, hour)
+    local gs = G.gameState()
+    if not gs or not U.valid(gs.CalendarComponent) then return false, "Load into a world first" end
+    gs.CalendarComponent:ForceSetTimeOfDay(day, hour)
+    return true, string.format("Day %d, %d:00", day, hour)
+end
+
+function G.currentDay()
+    local gs = G.gameState()
+    if not gs then return nil end
+    local ok, d = pcall(function() return gs.CalendarComponent:GetDay() end)
+    return ok and tonumber(d) or nil
 end
 
 ------------------------------------------------------------------------
