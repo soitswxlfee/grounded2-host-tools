@@ -64,6 +64,8 @@ While the menu is open, the game gets none of your input and you can't be hurt. 
 - **Dev:** developer tools left in the game.
   - *Debug views:* developer fly camera, freeze everything but players, creature spawn points, actor placement, raid wave stats, creature numbers, third-person camera.
   - *Hidden features:* the game's 18 `Feature.*` switches, including 4 unfinished prototype screens (inventory, mutation grid, omni-tool upgrades) and the aim-assist switches.
+  - *Dev worlds:* travel (alone or with the party) to the 8 levels in the game files, including the Observation test yard and four creative arenas (Sandbox, Grasslands, Flatland, Blank slate).
+  - *Dev assets:* spawn the test helicopter, debug sword, placeholder item and test terrarium shutter; open the developers' debug actions and debug items screens.
   - *Developer commands:* the developers' `oei.*` commands: string IDs on all text, text review mode, play a chatter line, chatter debugging.
   - *Simulation:* creature size variety, sizzle and chill tests, alternate recipe mode, swimming off, world animation speed, swap nearby plants.
   - *Encounters:* spawn an encounter by name, advance a boss phase, win the active defence point, burgle quests.

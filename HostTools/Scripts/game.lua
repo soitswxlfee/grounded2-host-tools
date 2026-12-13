@@ -631,6 +631,78 @@ function G.setPhys(pc, key, mult)
 end
 
 ------------------------------------------------------------------------
+-- Dev worlds and dev assets. Paths come from the game's IoStore index.
+------------------------------------------------------------------------
+
+G.DEV_MAPS = {
+    { "/Game/Levels/Creative/ObservationTestYard", "Observation test yard", "A developer test level." },
+    { "/Game/Levels/Creative/AR_00_UGC-Sandbox", "Creative: Sandbox", "One of the creative (user map) arenas." },
+    { "/Game/Levels/Creative/AR_00_UGC-Grasslands", "Creative: Grasslands", "One of the creative (user map) arenas." },
+    { "/Game/Levels/Creative/AR_00_UGC-Flatland", "Creative: Flatland", "One of the creative (user map) arenas." },
+    { "/Game/Levels/Creative/AR_00_UGC-BlankSlate", "Creative: Blank slate", "One of the creative (user map) arenas." },
+    { "/Game/Levels/MultiplayerLobby", "Multiplayer lobby", "The level behind the co-op lobby." },
+    { "/Game/_Augusta/Levels/Augusta_Main/Augusta_Main", "The yard (main world)", "Loads the main world map directly, without your save." },
+    { "/Game/_Augusta/Levels/MainMenu_Augusta", "Main menu", "Back to the title screen." },
+}
+
+G.DEV_ACTORS = {
+    { "/Game/Blueprints/Testing/Helicopter/BP_Helicopter.BP_Helicopter_C", "Test helicopter", "A test vehicle from the developers' Testing folder." },
+    { "/Game/Blueprints/Items/World/Debug/BP_World_Debug_Sword.BP_World_Debug_Sword_C", "Debug sword (world item)", "A debug weapon pickup." },
+    { "/Game/Blueprints/Items/World/Debug/BP_World_Unknown.BP_World_Unknown_C", "Unknown item (world item)", "The placeholder pickup the game uses for missing items." },
+    { "/Game/Blueprints/Testing/BSK/BP_TEST_TerrariumShutter.BP_TEST_TerrariumShutter_C", "Test terrarium shutter", "A test prop." },
+}
+
+G.DEV_WIDGETS = {
+    { "/Game/_Dev/UI/Widgets/InGameMenu/Debug/WBP_DebugActions.WBP_DebugActions_C", "Debug actions menu", "The developers' in-game debug actions screen." },
+    { "/Game/UI/UI_DebugItems.UI_DebugItems_C", "Debug items screen", "A developer item screen." },
+    { "/Game/Blueprints/Testing/UI_BirdCeiling.UI_BirdCeiling_C", "Bird ceiling test screen", "A test widget." },
+}
+
+-- Loads a class by path (game thread only).
+local function loadClass(path)
+    local cls = StaticFindObject(path)
+    if U.valid(cls) then return cls end
+    pcall(function() LoadAsset(path) end)
+    cls = StaticFindObject(path)
+    if U.valid(cls) then return cls end
+    return nil
+end
+
+function G.spawnDevActor(entry)
+    local me = G.myPawn()
+    if not me then return false, "No character" end
+    local cls = loadClass(entry[1])
+    if not cls then return false, "Couldn't load " .. entry[2] end
+    local gs = StaticFindObject("/Script/Engine.Default__GameplayStatics")
+    local xf = { Rotation = { X = 0.0, Y = 0.0, Z = 0.0, W = 1.0 }, Translation = G.inFront(me, 400.0), Scale3D = { X = 1.0, Y = 1.0, Z = 1.0 } }
+    local actor = gs:BeginDeferredActorSpawnFromClass(me, cls, xf, 1, nil, 0)
+    if not U.valid(actor) then return false, "Couldn't spawn " .. entry[2] end
+    gs:FinishSpawningActor(actor, xf, 0)
+    return true, "Spawned " .. entry[2]
+end
+
+G.devWidget = nil
+function G.toggleDevWidget(entry)
+    local pc = G.localPC()
+    if not pc then return false, "No player" end
+    if U.valid(G.devWidget) then
+        pcall(function() G.devWidget:RemoveFromParent() end)
+        G.devWidget = nil
+        pcall(function() pc.bShowMouseCursor = false end)
+        return true, "Closed the dev screen"
+    end
+    local cls = loadClass(entry[1])
+    if not cls then return false, "Couldn't load " .. entry[2] end
+    local lib = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
+    local w = lib:Create(pc, cls, pc)
+    if not U.valid(w) then return false, "Couldn't open " .. entry[2] end
+    w:AddToViewport(50)
+    G.devWidget = w
+    pcall(function() pc.bShowMouseCursor = true end)
+    return true, "Opened " .. entry[2] .. ". Run it again to close."
+end
+
+------------------------------------------------------------------------
 -- ESP: names, distance and health of other players on screen
 ------------------------------------------------------------------------
 

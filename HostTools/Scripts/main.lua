@@ -10,7 +10,7 @@ local D = require("data")
 local UI = require("ui")
 local P = require("perf")
 
-local VERSION = "1.2.0"
+local VERSION = "1.3.0"
 
 ------------------------------------------------------------------------
 -- State
@@ -28,7 +28,7 @@ local V = {                 -- values the number rows step through
     upgrade = 10, science = 1000,
     editMode = 0, animRate = 1, globalValue = 1, perkTier = 1, burgle = 5, radius = 1000,
     jump = 1, gravity = 1, size = 1, perkSlots = 6, ngPlus = 1, gameMode = 4, creatureVar = 0, survey = 10,
-    difficulty = 1, death = 1,
+    difficulty = 1, death = 1, travel = "Just me",
 }
 local LISTS = {
     qty = { 1, 5, 10, 25, 50, 100, 250, 999 },
@@ -848,6 +848,37 @@ function Pages.features()
         crumb = "The game's Feature.* switches. Some only take effect after reloading the save." }
 end
 
+function Pages.devWorlds()
+    local items = {
+        info("Save first. Progress in these worlds isn't saved, and some may not load cleanly."),
+        { kind = "number", label = "How to travel", get = function() return V.travel end,
+            step = function() V.travel = V.travel == "Just me" and "Bring the party" or "Just me" end,
+            note = "\"Just me\" opens the map on its own. \"Bring the party\" moves everyone in your game with you." },
+        H("Maps in the game files"),
+    }
+    for _, m in ipairs(G.DEV_MAPS) do
+        local it = act(m[2], function()
+            local cmd = (V.travel == "Bring the party" and "servertravel " or "open ") .. m[1]
+            return P.exec(cmd), "Travelling to " .. m[2]
+        end, { verb = "GO", note = m[3] .. "  " .. m[1] })
+        items[#items + 1] = it
+    end
+    return { title = "Dev worlds", items = items, crumb = "Levels found in the game's package index." }
+end
+
+function Pages.devAssets()
+    local items = { H("Spawn in front of me") }
+    for _, a in ipairs(G.DEV_ACTORS) do
+        items[#items + 1] = act(a[2], function() return G.spawnDevActor(a) end, { verb = "SPAWN", note = a[3] })
+    end
+    items[#items + 1] = H("Developer screens")
+    for _, w in ipairs(G.DEV_WIDGETS) do
+        items[#items + 1] = act(w[2], function() return G.toggleDevWidget(w) end, { verb = "OPEN", note = w[3] .. " Close it here again." })
+    end
+    items[#items + 1] = info("Tip: search the Items tab for \"debug\" to find debug items with their own rows.")
+    return { title = "Dev assets", items = items, crumb = "Test and debug assets found in the game's package index." }
+end
+
 function Pages.devCommands()
     local function cmd(label, c, note)
         return act(label, function() return P.exec(c), label end, { note = note or c })
@@ -892,6 +923,8 @@ function Pages.dev()
         cheat("Switch to third-person camera", "SetCameraDisplayModeThirdPerson"),
         cvarToggle("Show creature numbers", "UI.DebugDrawDebugCreatureNumbers", "A debug readout of how many creatures are loaded."),
         H("Hidden"),
+        page("Dev worlds", Pages.devWorlds),
+        page("Dev assets", Pages.devAssets),
         page("Hidden features", Pages.features),
         page("Developer commands", Pages.devCommands),
         H("Simulation"),
@@ -1484,6 +1517,7 @@ local function onMapChange()
     UI.destroyESP()
     D.reset()
     G.frozenAt = {}
+    G.devWidget = nil
     open = false
     stack = {}
     remembered = nil
