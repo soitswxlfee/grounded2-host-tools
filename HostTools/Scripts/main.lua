@@ -1878,4 +1878,22 @@ pcall(function()
     RegisterLoadMapPostHook(function() U.game(onMapChange) end)
 end)
 
+-- A hot reload starts a fresh copy of the mod, but the old copy's widgets stay
+-- on screen and nothing answers their F7 any more. Remove them on load.
+U.game(function()
+    local n = 0
+    for _, w in ipairs(FindAllOf("UserWidget") or {}) do
+        local ok, name = pcall(function() return U.str(w:GetFName()) end)
+        if ok and (name:find("^HivemindMenu") or name:find("^HivemindESP")) then
+            pcall(function() w:RemoveFromParent() end)
+            n = n + 1
+        end
+    end
+    if n > 0 then
+        local pc = me()
+        if pc then UI.releaseInput(pc) end
+        U.log("removed %d menu widgets left by an earlier load", n)
+    end
+end)
+
 U.log("HIVEMIND %s loaded. Press F7 in game.", VERSION)
