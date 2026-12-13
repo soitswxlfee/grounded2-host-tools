@@ -18,7 +18,7 @@ HIVEMIND is a premium in-game host menu for Grounded 2. It's a [UE4SS](https://g
 | Q / E | Previous / next section |
 | Up / Down | Select |
 | Left / Right | Change a value or flip a switch |
-| Enter | Run, or start / stop typing in a search box |
+| Enter | Run, or start / stop typing in a search box (- types _ and . types .) |
 | Backspace | Back (or delete a character while typing) |
 | F | Favourite the selected item or buff |
 | Mouse | Hover to select, click to run |
@@ -29,12 +29,14 @@ While the menu is open, the game gets none of your input and you can't be hurt. 
 ## Sections
 
 - **Players:** pick anyone in the game.
-  - *Protect:* god mode, no hunger or thirst, infinite stamina, heal, revive.
+  - *Protect:* god mode, no hunger or thirst, infinite stamina, infinite breath, heal, revive, remove all status effects.
+  - *Perks:* set how many perks they can equip.
   - *Give:* items and buffs.
   - *Move:* teleport to them, bring them to you, freeze, launch.
   - *Troll:* hurt, starve, clear inventory, kill, kick.
 - **Me**
-  - *Survival:* god mode, food, stamina, full restore, hunger can't kill, ignore temperature, wide interaction.
+  - *Survival:* god mode, food, stamina, breath, full restore, hunger can't kill, ignore temperature, wide interaction, remove status effects.
+  - *Body:* jump height, gravity, size, perk slots, resource survey slots.
   - *Movement:* fly, ghost, move speed, saved spots.
   - *Gear:* one-hit kills, omni-tool tier, enhancement level, tame nearest.
   - *Camera:* free camera, hide HUD, no camera shake.
@@ -43,34 +45,44 @@ While the menu is open, the game gets none of your input and you can't be hurt. 
   - Any loaded creature, with a count.
   - Spawn and ride 7 mounts at a chosen tier, plus birds.
   - Mount and buggy tools.
-  - Raid controls: warning, cooldown, threat, end raid.
+  - Raid controls: raids on or off, warning, cooldown, threat, end raid.
   - Clear out creatures.
+- **Build:** building switches the developers left in the game.
+  - *Cheats:* build without resources, blueprints finish instantly, structural integrity on or off, build all blueprints.
+  - *Placement:* grid snapping, weak-spot outline, zooping, grid overlay, builder edit and preview modes.
+  - *Hidden:* meta buildings, building customisation, prototype crenellated walls and short roofs, placement debug views.
 - **Items:** search across about 2,700 items, favourites, quantity, and give or drop at someone's feet.
 - **Buffs:** search across about 2,000 status effects (smoothies, mutations, trinkets) and apply them to anyone, with favourites.
 - **World:** time, time speed, slow motion, month and day (seasonal content), respawn resources, clear an area, reveal the map, arachnophobia mode.
-- **Quests:** start or complete any quest, complete active quests, reset conversations.
+  - *World rules:* the game's own custom-game settings, changed live: difficulty, what happens on death, 21 rule switches (free crafting, encounters, creatures ignore players, integrity, stamina, friendly fire, durability, spoiling, damage, pets can't die and more) and 7 rate multipliers.
+  - *Game mode:* switch between Normal, Relaxed, Hard, Custom and the Creative, Creative with creatures and Inventor modes found in the game's code. Set the New Game+ level.
+  - *Map:* map fog, every chip and receiver on the map, respawn at any outpost, alternate repair mode, diving deck unlock.
+- **Quests:** start, complete or reset any quest, complete active quests, reset conversations.
 - **Unlocks:** recipes, tech trees, research, perks, key items, POIs, abyss map, map markers, colour themes, science, upgrade points, build all blueprints.
   - *Locked content:* test-server (PTS) content, monthly tech trees, every menu screen, the SCAB, SCAB and omni-tool customisation, any perk at any tier, any player upgrade.
   - *Story and world flags:* browse every global variable the story, quests and world events read (from the game's own variable bundles), see its current and default value, and set it.
 - **Dev:** developer tools left in the game.
-  - *Debug views:* developer fly camera, freeze everything but players, creature spawn points, actor placement, raid wave stats, third-person camera.
-  - *Building:* builder edit and preview modes.
-  - *Simulation:* sizzle and chill tests, alternate recipe mode, swimming off, world animation speed, swap nearby plants.
+  - *Debug views:* developer fly camera, freeze everything but players, creature spawn points, actor placement, raid wave stats, creature numbers, third-person camera.
+  - *Hidden features:* the game's 18 `Feature.*` switches, including 4 unfinished prototype screens (inventory, mutation grid, omni-tool upgrades) and the aim-assist switches.
+  - *Developer commands:* the developers' `oei.*` commands: string IDs on all text, text review mode, play a chatter line, chatter debugging.
+  - *Simulation:* creature size variety, sizzle and chill tests, alternate recipe mode, swimming off, world animation speed, swap nearby plants.
   - *Encounters:* spawn an encounter by name, advance a boss phase, win the active defence point, burgle quests.
   - *Testing:* Wendell follow, knock out your pet, teleport to the host or a named place, catch a fish, break gear, show any tutorial.
 - **Performance:** a live FPS readout and tweaks that don't lower any graphics setting.
   - *Frame generation:* DLSS Frame Generation and FSR Frame Generation. The game ships both but its settings menu hides them.
   - *Sharper image:* switch DLSS to the transformer model (the game ships DLSS 310), so you can drop a quality step and keep the same image.
-  - *Smoother frames:* animation on all cores, fewer clean-up hitches, a bigger texture pool, grass built in the background.
+  - *Smoother frames:* animation on all cores, fewer clean-up hitches, a bigger texture pool, grass built in the background, lighter quest-marker scanning.
   - *Frame pacing:* a frame cap for VRR screens.
   - Tweaks re-apply after every load, and one button puts the game's own values back.
 - **Settings**
   - *Appearance:* 5 accent colours, menu size, animations on/off.
   - *Player ESP:* names, distance and a health bar through walls.
-  - *Shortcuts:* 13 rebindable hotkeys and saved profiles.
+  - *Shortcuts:* 16 rebindable hotkeys and saved profiles.
   - Remember your switches after a restart.
 
 Item, buff, quest and creature lists are read from the game's own data tables while it runs, so they stay current after game updates. Settings are saved in `HostTools/settings.lua`.
+
+How the hidden switches were found: the game's console variables and commands come from the strings in `Grounded2Steam-Win64-Shipping.exe`, their default values from disassembling where each one is registered, and everything else from the UE4SS reflection dump of the game's classes.
 
 Paid content (the Founder's Pack and other store packs) and achievements are deliberately left out.
 

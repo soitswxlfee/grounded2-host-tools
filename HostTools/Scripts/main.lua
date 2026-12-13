@@ -10,7 +10,7 @@ local D = require("data")
 local UI = require("ui")
 local P = require("perf")
 
-local VERSION = "1.1.0"
+local VERSION = "1.2.0"
 
 ------------------------------------------------------------------------
 -- State
@@ -27,6 +27,8 @@ local V = {                 -- values the number rows step through
     speed = 1, month = 6, day = 15, arach = 0, omni = 1, enh = 1, clean = 1000, heat = 100,
     upgrade = 10, science = 1000,
     editMode = 0, animRate = 1, globalValue = 1, perkTier = 1, burgle = 5, radius = 1000,
+    jump = 1, gravity = 1, size = 1, perkSlots = 6, ngPlus = 1, gameMode = 4, creatureVar = 0, survey = 10,
+    difficulty = 1, death = 1,
 }
 local LISTS = {
     qty = { 1, 5, 10, 25, 50, 100, 250, 999 },
@@ -49,6 +51,17 @@ local LISTS = {
     perkTier = { 1, 2, 3 },
     burgle = { 0, 1, 5, 10, 25 },
     radius = { 500, 1000, 2500, 5000 },
+    jump = { 1, 1.5, 2, 3, 5 },
+    gravity = { 0.25, 0.5, 0.75, 1, 1.5 },
+    size = { 0.25, 0.5, 0.75, 1, 1.5, 2, 3 },
+    perkSlots = { 3, 4, 5, 6, 8, 10, 15, 20 },
+    ngPlus = { 0, 1, 2, 3, 4, 5 },
+    gameMode = { 1, 2, 3, 4, 5, 6, 7 },
+    creatureVar = { 0, 0.1, 0.25, 0.5 },
+    survey = { 5, 10, 20, 50 },
+    difficulty = { 0, 1, 2 },
+    death = { 0, 1, 2, 3 },
+    mult = { 0, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 5, 10 },
 }
 local EDIT_MODES = { [0] = "Off", [1] = "Preview", [2] = "Edit" }
 local meFlags = {}          -- cheat-manager switches on me: fly, ghost, spectator, ...
@@ -146,6 +159,24 @@ local function meCheatToggle(label, key, onFn, offFn, onArgs, offArgs)
     end)
 end
 
+-- A switch backed by one of the game's hidden console variables.
+local function cvarToggle(label, name, note)
+    local it = toggle(label, function() return P.flag(name) == true end, function(v) return P.setFlag(name, v, label) end)
+    it.note = note
+    if P.flag(name) == nil then
+        it.disabled = true
+        it.reason = "This game version doesn't have " .. name
+    end
+    return it
+end
+
+-- A choice row that applies as soon as it changes.
+local function liveChoice(label, key, fmt, apply, note)
+    return host({ kind = "number", label = label, note = note,
+        get = function() return string.format(fmt or "%s", tostring(V[key])) end,
+        step = function(d) V[key] = U.cycle(LISTS[key], V[key], d); run(function() return apply(V[key]) end) end })
+end
+
 ------------------------------------------------------------------------
 -- Pages
 ------------------------------------------------------------------------
@@ -184,8 +215,17 @@ function Pages.player(name)
         playerFlag(name, "God mode", "god"),
         playerFlag(name, "No hunger or thirst", "food"),
         playerFlag(name, "Infinite stamina", "stamina"),
+        playerFlag(name, "Infinite breath underwater", "breath"),
         act("Heal fully", with(G.heal)),
         act("Revive", with(G.revive)),
+        act("Remove all status effects", with(G.cleanse)),
+        H("Perks"),
+        num("Perk slots", "perkSlots"),
+        act("Apply perk slots", function()
+            local q = G.findPlayer(name)
+            if not q then return false, "Player left" end
+            return G.setPerkSlots(q.pc, V.perkSlots)
+        end),
         H("Give"),
         host(page("Give items", Pages.items, { name })),
         host(page("Give buffs", Pages.buffs, { name })),
@@ -221,6 +261,20 @@ function Pages.me()
         meCheatToggle("Hunger and thirst can't kill", "noStarveKill", "SetHungerThirstKill", "SetHungerThirstKill", { false }, { true }),
         meCheatToggle("Ignore body temperature", "noTemp", "ChangeBodyTemperatureUpdate", "ChangeBodyTemperatureUpdate", { false }, { true }),
         meCheatToggle("Wide interaction range", "wide", "SetWideInteraction", "SetWideInteraction", { true }, { false }),
+        playerFlag(n, "Infinite breath underwater", "breath"),
+        act("Remove all status effects", function() return G.cleanse(me()) end),
+        H("Body"),
+        liveChoice("Jump height", "jump", "x%s", function(v) return G.setPhys(me(), "jump", v) end),
+        liveChoice("Gravity", "gravity", "x%s", function(v) return G.setPhys(me(), "gravity", v) end),
+        liveChoice("Size", "size", "x%s", function(v) return G.cheat("ChangeSize", v + 0.0) end,
+            "Unreal's own resize cheat. Very small or large sizes can get you stuck."),
+        num("Perk slots", "perkSlots"),
+        act("Apply perk slots", function() return G.setPerkSlots(me(), V.perkSlots) end),
+        num("Resource survey slots", "survey"),
+        act("Apply survey slots", function()
+            G.cheat("SetMaxSurveyedResourcesMarkers", V.survey)
+            return G.cheat("SetMaxSurveyedResources", V.survey)
+        end),
         H("Movement"),
         meCheatToggle("Fly", "fly", "Fly", "Walk"),
         meCheatToggle("Ghost (through walls)", "ghost", "Ghost", "Walk"),
@@ -344,6 +398,7 @@ function Pages.spawn()
         num("Buggy upgrade points", "upgrade", "+%s"),
         act("Add buggy upgrade points", function() return G.cheat("AddBuggyUpgradePoints", V.upgrade) end),
         H("Raids"),
+        cvarToggle("Raids can happen", "Wave.PlayerWavesEnabled", "The game's own switch for creature raids on your base."),
         cheat("Warn of an incoming raid", "ForceTriggerPlayerWaveWarning", 2),
         cheat("Clear raid cooldown", "ClearWaveCooldown"),
         num("Threat to add", "heat", "+%s"),
@@ -528,6 +583,19 @@ function Pages.world()
         num("Clean-up radius", "clean", "%s cm"),
         act("Clear grass and debris around me", function() return G.cheat("Clean", V.clean + 0.0) end),
         cheat("Reveal the whole map", "RevealMapFogOfWar"),
+        H("Rules and map"),
+        page("World rules (custom game settings)", Pages.rules),
+        toggle("Map fog", function() return G.mapFog() end, function(v) return G.setMapFog(v) end),
+        toggle("Show every chip on the map", function() return G.stateFlag("bShouldShowAllChipsOnMap") end,
+            function(v) return G.setStateFlag("bShouldShowAllChipsOnMap", v, "All chips on map") end),
+        toggle("Show every receiver on the map", function() return G.stateFlag("bShouldShowAllReceiversOnMap") end,
+            function(v) return G.setStateFlag("bShouldShowAllReceiversOnMap", v, "All receivers on map") end),
+        toggle("Respawn at any outpost", function() return G.stateFlag("bCanRespawnToAnyOutpostCondition") end,
+            function(v) return G.setStateFlag("bCanRespawnToAnyOutpostCondition", v, "Respawn at any outpost") end),
+        toggle("Alternate repair mode", function() return G.stateFlag("bHasUnlockedAlternateRepairMode") end,
+            function(v) return G.setStateFlag("bHasUnlockedAlternateRepairMode", v, "Alternate repair mode") end),
+        toggle("Diving deck can be unlocked", function() return G.stateFlag("bCanUnlockDivingDeck") end,
+            function(v) return G.setStateFlag("bCanUnlockDivingDeck", v, "Diving deck unlock") end),
         H("Comfort"),
         num("Arachnophobia safe mode", "arach", "level %s"),
         act("Apply arachnophobia level", function() return G.cheat("SetArachnophobiaSafeMode", V.arach) end),
@@ -564,6 +632,9 @@ function Pages.quest(name)
         H("Quest"),
         act("Start this quest", function() return G.cheat("StartQuest", name) end, { verb = "START" }),
         act("Complete this quest", function() return G.cheat("CompleteQuest", name) end, { verb = "DONE" }),
+        act("Reset this quest", function()
+            return P.exec("oei.ResetQuest " .. name), "Reset " .. U.pretty(name)
+        end, { verb = "RESET", danger = true, note = "Uses the developers' oei.ResetQuest command." }),
     } }
 end
 
@@ -666,7 +737,133 @@ function Pages.global(g)
     } }
 end
 
--- Typed input: the search box text is the argument.
+-- World rules -------------------------------------------------------------
+
+local function ruleMult(key)
+    local r = G.rules()
+    return r and tonumber(r[key]) or nil
+end
+
+function Pages.rules()
+    local r = G.rules()
+    if not r then return { title = "World rules", items = { info("Load into a world first.") } } end
+    local mode = G.gameMode()
+    local ng = G.ngPlus()
+    local items = {
+        H("Game mode"),
+        info("Current mode", G.GAME_MODES[mode or -1] or tostring(mode)),
+        { kind = "number", label = "Switch to", get = function() return G.GAME_MODES[V.gameMode] end,
+            step = function(d) V.gameMode = U.cycle(LISTS.gameMode, V.gameMode, d) end,
+            note = "Creative, Creative with creatures and Inventor are modes in the game's code. Changing mode is saved with the world: back up first." },
+        act("Switch game mode", function() return G.setGameMode(V.gameMode) end, { danger = true, verb = "SWITCH" }),
+        info("New Game+ level", ng and tostring(ng) or "unknown"),
+        num("New Game+ level", "ngPlus"),
+        act("Set New Game+ level", function() return G.setNgPlus(V.ngPlus) end, { danger = true, verb = "SET",
+            note = "Raises creature health and damage and adds infused creatures, like a real New Game+." }),
+        H("Difficulty"),
+        liveChoice("Difficulty", "difficulty", "%s", function(v) return G.setRule("GameDifficulty", v) end),
+        liveChoice("On death", "death", "%s", function(v) return G.setRule("DeathBehavior", v) end),
+        H("Rules"),
+    }
+    V.difficulty = tonumber(r.GameDifficulty) or V.difficulty
+    V.death = tonumber(r.DeathBehavior) or V.death
+    items[#items - 2].get = function() return G.DIFFICULTY[V.difficulty] or tostring(V.difficulty) end
+    items[#items - 1].get = function() return G.DEATH[V.death] or tostring(V.death) end
+    for _, b in ipairs(G.RULE_BOOLS) do
+        items[#items + 1] = toggle(b[2], function() local t = G.rules(); return t and t[b[1]] == true end,
+            function(v) return G.setRule(b[1], v) end)
+    end
+    items[#items + 1] = H("Rates")
+    for _, f in ipairs(G.RULE_FLOATS) do
+        items[#items + 1] = host({ kind = "number", label = f[2],
+            get = function() local v = ruleMult(f[1]); return v and string.format("x%g", v) or "?" end,
+            step = function(d)
+                local cur = ruleMult(f[1]) or 1
+                local nxt = U.cycle(LISTS.mult, cur, d)
+                run(function() return G.setRule(f[1], nxt + 0.0) end)
+            end })
+    end
+    return { title = "World rules", items = items,
+        crumb = "The game's own custom-game settings, changed live. Changes are saved with the world." }
+end
+
+-- Build ------------------------------------------------------------------
+
+function Pages.build()
+    return { title = "Build", crumb = "Building switches the developers left in the game.", items = {
+        H("Cheats"),
+        cvarToggle("Build without resources", "Building.AllowBuildingWithoutAvailableRessources",
+            "Place and finish blueprints with nothing in your pockets."),
+        cvarToggle("Blueprints finish instantly", "Building.AutoComplete", "Placed pieces build themselves straight away."),
+        toggle("Structural integrity", function() local t = G.rules(); return t == nil or t.bBuildingIntegrityEnabled == true end,
+            function(v) return G.setRule("bBuildingIntegrityEnabled", v) end),
+        cheat("Build all placed blueprints", "BuildAllBuildings"),
+        H("Placement"),
+        cvarToggle("Snap to the building grid", "BuildingPlacement.GridPlacementMode"),
+        cvarToggle("Show weak spots (fragility outline)", "Building.FragilityOutline"),
+        cvarToggle("Zooping (drag to place rows)", "Feature.Zooping"),
+        cvarToggle("Building grid overlay", "Feature.UIBuildingGrid"),
+        { kind = "number", label = "Builder mode", get = function() return EDIT_MODES[V.editMode] end,
+            step = function(d) V.editMode = U.cycle(LISTS.editMode, V.editMode, d) end },
+        act("Apply builder mode", function() return G.cheat("SetEditMode", V.editMode) end),
+        H("Hidden building features"),
+        cvarToggle("Meta buildings", "Feature.MetaBuildings", "A building system flagged as a feature in the game's code."),
+        cvarToggle("Building customisation", "Feature.BuildingCustomization"),
+        cvarToggle("Crenellated walls (prototype)", "Building.Crenellated"),
+        cvarToggle("Short roofs (prototype)", "Building.ShortRoof"),
+        H("Debug views"),
+        cvarToggle("Show attachment points", "Building.AttachmentDebug"),
+        cvarToggle("Show placement scoring", "BuildingPlacement.ScoringDebug"),
+        cvarToggle("Show zoop debug", "BuildingPlacement.ZoopDebug"),
+    } }
+end
+
+-- Hidden features ----------------------------------------------------------
+
+local FEATURES = {
+    { "Feature.Coziness", "Coziness", "Base coziness progression." },
+    { "Feature.Dodge", "Dodging" },
+    { "Feature.Taming", "Taming" },
+    { "Feature.OmniTool", "Omni-tool" },
+    { "Feature.SpyGlass", "Spyglass" },
+    { "Feature.AugustaSpyGlass", "Grounded 2 spyglass" },
+    { "Feature.BuildMode", "Build mode" },
+    { "Feature.Waves", "Raid waves system" },
+    { "Feature.TriggerActors", "Trigger actors" },
+    { "Feature.TakeAwayControlWhenStunned", "Lose control when stunned" },
+    { "Feature.AimAdhesion", "Aim assist: adhesion", "Controller aim assist. Turn off for raw aim." },
+    { "Feature.AimAdhesionInMelee", "Aim assist: adhesion in melee" },
+    { "Feature.AimFriction", "Aim assist: friction" },
+    { "Feature.UIPlayerVitals", "Player vitals HUD" },
+    { "Feature.UIProtoInventoryPreDefined", "Prototype inventory (predefined)", "An unfinished inventory screen left in the game." },
+    { "Feature.UIProtoInventoryUserDefined", "Prototype inventory (user defined)", "An unfinished inventory screen left in the game." },
+    { "Feature.UIProtoMutationGrid", "Prototype mutation grid", "An unfinished mutations screen left in the game." },
+    { "Feature.UIProtoOmniToolUpgrades", "Prototype omni-tool upgrades", "An unfinished omni-tool upgrade screen." },
+}
+
+function Pages.features()
+    local items = { H("Feature switches") }
+    for _, f in ipairs(FEATURES) do items[#items + 1] = cvarToggle(f[2], f[1], f[3] or f[1]) end
+    return { title = "Hidden features", items = items,
+        crumb = "The game's Feature.* switches. Some only take effect after reloading the save." }
+end
+
+function Pages.devCommands()
+    local function cmd(label, c, note)
+        return act(label, function() return P.exec(c), label end, { note = note or c })
+    end
+    return { title = "Developer commands", items = {
+        H("Text"),
+        cmd("Show string IDs on all text", "oei.ShowStringIDs 1", "The localisation team's view: each line shows its string ID."),
+        cmd("Hide string IDs", "oei.ShowStringIDs 0"),
+        cmd("Text review mode on", "oei.ShowTextReview 1"),
+        cmd("Text review mode off", "oei.ShowTextReview 0"),
+        H("Voice"),
+        page("Play a chatter line on me", Pages.typed, { "Chatter", "Plays a chatter event (voice bark) by name.", "__oei.ChatterSelf", "PLAY" }),
+        cmd("Start chatter debugging", "oei.StartChatterDebugging"),
+        cmd("Stop chatter debugging", "oei.StopChatterDebugging"),
+    } }
+end
 function Pages.typed(title, crumb, fnName, verb)
     local top = stack[#stack]
     local q = top and top.query or ""
@@ -674,7 +871,10 @@ function Pages.typed(title, crumb, fnName, verb)
     if q == "" then
         items[#items + 1] = info("Press Enter on the box above and type the name.")
     else
-        items[#items + 1] = act(string.format("%s \"%s\"", title, q), function() return G.cheat(fnName, q) end, { verb = verb or "RUN" })
+        items[#items + 1] = act(string.format("%s \"%s\"", title, q), function()
+            if fnName:sub(1, 2) == "__" then return P.exec(fnName:sub(3) .. " " .. q), title .. " " .. q end
+            return G.cheat(fnName, q)
+        end, { verb = verb or "RUN" })
     end
     return { title = title, crumb = crumb, items = items }
 end
@@ -690,11 +890,13 @@ function Pages.dev()
         cheat("Show actor placement", "ShowActorPlacement"),
         cheat("Show raid wave stats", "ShowWaveStats"),
         cheat("Switch to third-person camera", "SetCameraDisplayModeThirdPerson"),
-        H("Building"),
-        { kind = "number", label = "Builder mode", get = function() return EDIT_MODES[V.editMode] end,
-            step = function(d) V.editMode = U.cycle(LISTS.editMode, V.editMode, d) end },
-        act("Apply builder mode", function() return G.cheat("SetEditMode", V.editMode) end),
+        cvarToggle("Show creature numbers", "UI.DebugDrawDebugCreatureNumbers", "A debug readout of how many creatures are loaded."),
+        H("Hidden"),
+        page("Hidden features", Pages.features),
+        page("Developer commands", Pages.devCommands),
         H("Simulation"),
+        liveChoice("Creature size variety", "creatureVar", "+/-%s", function(v) return P.set("Creature.Scale.RandomDeviation", v), "Size variety " .. v end,
+            "Random size spread for newly spawned creatures. 0 means every creature of a kind is the same size."),
         meCheatToggle("Sizzle (heat test)", "sizzle", "ToggleSizzle", "ToggleSizzle"),
         meCheatToggle("Chill (cold test)", "chill", "ToggleChill", "ToggleChill"),
         meCheatToggle("Alternate recipe mode", "altRecipes", "ToggleAlternateRecipeMode", "ToggleAlternateRecipeMode"),
@@ -889,6 +1091,12 @@ HOTKEY_ACTIONS = {
     { id = "god", label = "God mode (me)", run = function() return flipMine("god") end },
     { id = "food", label = "No hunger or thirst (me)", run = function() return flipMine("food") end },
     { id = "stamina", label = "Infinite stamina (me)", run = function() return flipMine("stamina") end },
+    { id = "breath", label = "Infinite breath (me)", run = function() return flipMine("breath") end },
+    { id = "freebuild", label = "Build without resources", run = function()
+        local n = "Building.AllowBuildingWithoutAvailableRessources"
+        return P.setFlag(n, not P.flag(n), "Build without resources")
+    end },
+    { id = "debugcam", label = "Developer fly camera", run = function() return G.setDebugCamera(not G.debugCameraOn()) end },
     { id = "fly", label = "Fly", run = function() return flipCheat("fly", "Fly", "Walk") end },
     { id = "ghost", label = "Ghost", run = function() return flipCheat("ghost", "Ghost", "Walk") end },
     { id = "restore", label = "Full restore", run = function() return G.cheat("FullRestore") end },
@@ -914,6 +1122,7 @@ local TABS = {
     { name = "Me", icon = "me", page = Pages.me },
     { name = "Party", icon = "party", page = Pages.party },
     { name = "Spawn", icon = "spawn", page = Pages.spawn },
+    { name = "Build", icon = "build", page = Pages.build },
     { name = "Items", icon = "items", page = Pages.items, args = { "__me" } },
     { name = "Buffs", icon = "buffs", page = Pages.buffs, args = { "__me" } },
     { name = "World", icon = "world", page = Pages.world },
@@ -1004,8 +1213,10 @@ local function change(d)
     local top, pg = current()
     if not top then return end
     local it = pg.items[top.sel]
-    if it and it.kind == "number" then it.step(d)
-    elseif it and it.kind == "toggle" and not it.disabled then
+    if it and it.kind == "number" and it.disabled then toast(false, it.reason or "Only the host can do that")
+    elseif it and it.kind == "number" then it.step(d)
+    elseif it and it.kind == "toggle" and it.disabled then toast(false, it.reason or "Only the host can do that")
+    elseif it and it.kind == "toggle" then
         if it.get() ~= (d > 0) then run(function() return it.set(d > 0) end) end
     else move(d * 10) end
 end

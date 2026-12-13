@@ -22,7 +22,7 @@ local function uniqueName(base)
     return FName(string.format("%s_%d_%d", base, buildSerial, math.floor(os.time() % 100000)))
 end
 
-local UI = { ROWS = 12, NAV = 12, W = 980.0, H = 660.0, SIDEBAR = 240.0, NAV_H = 36.0, NAV_GAP = 3.0 }
+local UI = { ROWS = 12, NAV = 13, W = 980.0, H = 660.0, SIDEBAR = 240.0, NAV_H = 36.0, NAV_GAP = 3.0 }
 
 ------------------------------------------------------------------------
 -- Colours

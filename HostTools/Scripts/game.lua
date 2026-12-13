@@ -264,7 +264,8 @@ local function setFoodRaw(pawn, on)
     sc:SetAllowCurrentWaterDecrease(not on)
 end
 
-local LABELS = { god = "God mode", food = "No hunger or thirst", stamina = "Infinite stamina", frozen = "Freeze" }
+local LABELS = { god = "God mode", food = "No hunger or thirst", stamina = "Infinite stamina", frozen = "Freeze",
+    breath = "Infinite breath" }
 
 function G.setFlag(pc, key, on)
     local name = G.playerName(pc)
@@ -302,8 +303,18 @@ local function holdFrozen(name, pawn)
     if dx * dx + dy * dy + dz * dz > 400 then pawn:K2_TeleportTo(at, ZERO_ROT) end
 end
 
+local applyPhysFn -- set below, once applyPhys exists
+
 -- Re-applies switches. Called on the game thread several times a second.
 function G.tick()
+    if next(G.phys) ~= nil and applyPhysFn then
+        for _, p in ipairs(G.players()) do
+            if G.phys[p.name] then
+                local pawn = G.pawn(p.pc)
+                if pawn then pcall(applyPhysFn, pawn, p.name) end
+            end
+        end
+    end
     if next(G.flags) == nil and not G.menuOpen then return end
     for _, p in ipairs(G.players()) do
         local f = G.flags[p.name] or {}
@@ -327,6 +338,10 @@ function G.tick()
                     if U.valid(st) and st.CurrentStamina < st.MaxStamina then st:Restore() end
                 end
                 if f.frozen then holdFrozen(p.name, pawn) end
+                if f.breath then
+                    local sc = pawn.SurvivalComponent
+                    if U.valid(sc) then pcall(function() sc:RestoreFullBreath() end) end
+                end
             end
         end
     end
@@ -407,6 +422,212 @@ function G.teleportMe(at)
     if not me then return false, "No character" end
     me:K2_TeleportTo({ X = at.X, Y = at.Y, Z = at.Z }, ZERO_ROT)
     return true, "Teleported"
+end
+
+------------------------------------------------------------------------
+-- World rules: the game's own custom-game settings, editable mid-game.
+-- They live on the SurvivalModeManagerComponent (host authority).
+------------------------------------------------------------------------
+
+function G.modeManager()
+    local mm = FindFirstOf("SurvivalModeManagerComponent")
+    if U.valid(mm) then return mm end
+    return nil
+end
+
+G.RULE_BOOLS = {
+    { "bAllRecipesUnlocked", "All recipes unlocked" },
+    { "bAllRecipesFree", "Crafting and building are free" },
+    { "bEncountersEnabled", "Encounters (bosses, events)" },
+    { "bCreaturesIgnorePlayers", "Creatures ignore players" },
+    { "bBuildingIntegrityEnabled", "Structural integrity" },
+    { "bStaminaEnabled", "Stamina" },
+    { "bFriendlyFireEnabled", "Friendly fire" },
+    { "bDurabilityEnabled", "Gear durability" },
+    { "bSpoilingEnabled", "Food spoils" },
+    { "bQuestsEnabled", "Quests" },
+    { "bDamageEnabled", "Players take damage" },
+    { "bPetInvincible", "Pets can't die" },
+    { "bBuggyPermadeath", "Buggies die for good" },
+    { "bMenusPauseGame", "Menus pause the game" },
+    { "bPerksUnlocked", "All perks unlocked" },
+    { "bUpgradesUnlocked", "All upgrades unlocked" },
+    { "bBuildModeAvailable", "Build mode available" },
+    { "bEditModeAvailable", "Edit mode available" },
+    { "bBuildingEnabled", "Building allowed" },
+    { "bCraftingEnabled", "Crafting allowed" },
+    { "bPhotoModeEnabled", "Photo mode" },
+}
+G.RULE_FLOATS = {
+    { "TimeOfDaySpeedMultiplier", "Day length speed" },
+    { "HungerMultiplier", "Hunger rate" },
+    { "ThirstMultiplier", "Thirst rate" },
+    { "ResourceRespawnMultiplier", "Resource respawn rate" },
+    { "CreatureHealthMultiplier", "Creature health" },
+    { "EnemyDamageMultiplier", "Creature damage" },
+    { "FallDamageMultiplier", "Fall damage" },
+}
+G.DIFFICULTY = { [0] = "Relaxed", [1] = "Normal", [2] = "Hard" }
+G.DEATH = { [0] = "Drop items", [1] = "Keep items", [2] = "Destroy items", [3] = "Drop flagged items" }
+G.GAME_MODES = { [1] = "Normal", [2] = "Relaxed", [3] = "Hard", [4] = "Creative", [5] = "Creative with creatures",
+    [6] = "Custom", [7] = "Inventor" }
+
+local RULE_ALL = { "GameDifficulty", "DynamicMemoryLimitMode", "DeathBehavior" }
+for _, r in ipairs(G.RULE_BOOLS) do RULE_ALL[#RULE_ALL + 1] = r[1] end
+for _, r in ipairs(G.RULE_FLOATS) do RULE_ALL[#RULE_ALL + 1] = r[1] end
+
+-- Current custom settings as a plain Lua table (nil if not in a world).
+function G.rules()
+    local mm = G.modeManager()
+    if not mm then return nil end
+    local ok, t = pcall(function()
+        local cs = mm.CustomSettings
+        local out = {}
+        for _, k in ipairs(RULE_ALL) do out[k] = cs[k] end
+        return out
+    end)
+    if ok then return t end
+    return nil
+end
+
+function G.setRule(key, value)
+    local mm = G.modeManager()
+    if not mm then return false, "Load into a world first" end
+    local t = G.rules()
+    if not t then return false, "Couldn't read the world rules" end
+    t[key] = value
+    mm:UpdateCustomSettings(t)
+    return true, "World rules updated"
+end
+
+function G.gameMode()
+    local mm = G.modeManager()
+    if not mm then return nil end
+    local ok, v = pcall(function() return mm.CurrentGameMode end)
+    return ok and tonumber(v) or nil
+end
+
+function G.setGameMode(m)
+    local mm = G.modeManager()
+    if not mm then return false, "Load into a world first" end
+    mm:SetGameMode(m)
+    return true, "Game mode set to " .. (G.GAME_MODES[m] or tostring(m))
+end
+
+function G.ngPlus()
+    local mm = G.modeManager()
+    if not mm then return nil end
+    local ok, v = pcall(function() return mm.NewGamePlusLevel end)
+    return ok and tonumber(v) or nil
+end
+
+function G.setNgPlus(n)
+    local mm = G.modeManager()
+    if not mm then return false, "Load into a world first" end
+    mm:SetNewGamePlus(n)
+    return true, "New Game+ level set to " .. n
+end
+
+------------------------------------------------------------------------
+-- Game-state switches (map reveals and fog)
+------------------------------------------------------------------------
+
+function G.gameState()
+    local gs = FindFirstOf("SurvivalGameState")
+    if U.valid(gs) then return gs end
+    return nil
+end
+
+function G.stateFlag(field)
+    local gs = G.gameState()
+    if not gs then return false end
+    local ok, v = pcall(function() return gs[field] end)
+    return ok and v == true
+end
+
+function G.setStateFlag(field, on, label)
+    local gs = G.gameState()
+    if not gs then return false, "Load into a world first" end
+    gs[field] = on
+    return true, string.format("%s %s", label, on and "on" or "off")
+end
+
+function G.mapFog()
+    local gs = G.gameState()
+    if not gs then return true end
+    local ok, v = pcall(function() return gs.FogOfWarComponent.bIsFogOfWarEnabled end)
+    return not ok or v == true
+end
+
+function G.setMapFog(on)
+    local gs = G.gameState()
+    if not gs then return false, "Load into a world first" end
+    for _, f in ipairs({ "FogOfWarComponent", "AbyssFogOfWarComponent" }) do
+        pcall(function() gs[f].bIsFogOfWarEnabled = on end)
+    end
+    return true, on and "Map fog on" or "Map fog off"
+end
+
+------------------------------------------------------------------------
+-- Character tweaks
+------------------------------------------------------------------------
+
+-- Removes every timed status effect (poison, debuffs, buffs too).
+function G.cleanse(pc)
+    local sec = need(pc).StatusEffectComponent
+    if not U.valid(sec) then return false, "No status effects" end
+    local list = {}
+    sec.StatusEffects:ForEach(function(_, e) list[#list + 1] = e:get() end)
+    local n = 0
+    for _, e in ipairs(list) do
+        if pcall(function() sec:RemoveEffect(e, true) end) then n = n + 1 end
+    end
+    return true, string.format("Removed %d effects from %s", n, G.playerName(pc))
+end
+
+function G.perkSlots(pc)
+    local ps = pc.PlayerState
+    local ok, v = pcall(function() return ps.PerkComponent.MaxEquippedPerks end)
+    return ok and tonumber(v) or nil
+end
+
+function G.setPerkSlots(pc, n)
+    local ps = pc.PlayerState
+    if not U.valid(ps) or not U.valid(ps.PerkComponent) then return false, "No perk component" end
+    ps.PerkComponent.MaxEquippedPerks = n
+    return true, string.format("%s can equip %d perks", G.playerName(pc), n)
+end
+
+-- Jump and gravity are multipliers on the character's own values, re-applied
+-- after respawning. G.phys[name] = { jump = x, gravity = y }
+G.phys = {}
+local baseMove = {}  -- pawn address -> { jump, gravity }
+
+local function applyPhys(pawn, name)
+    local want = G.phys[name]
+    if not want then return end
+    local cm = pawn.CharacterMovement
+    if not U.valid(cm) then return end
+    local addr = pawn:GetAddress()
+    local base = baseMove[addr]
+    if not base then
+        base = { jump = cm.JumpZVelocity, gravity = cm.GravityScale }
+        baseMove[addr] = base
+    end
+    local j, g = base.jump * (want.jump or 1), base.gravity * (want.gravity or 1)
+    if math.abs(cm.JumpZVelocity - j) > 0.01 then cm.JumpZVelocity = j end
+    if math.abs(cm.GravityScale - g) > 0.001 then cm.GravityScale = g end
+end
+
+applyPhysFn = applyPhys
+
+function G.setPhys(pc, key, mult)
+    local name = G.playerName(pc)
+    G.phys[name] = G.phys[name] or {}
+    G.phys[name][key] = mult
+    local pawn = G.pawn(pc)
+    if pawn then applyPhys(pawn, name) end
+    return true, string.format("%s x%s for %s", key == "jump" and "Jump height" or "Gravity", tostring(mult), name)
 end
 
 ------------------------------------------------------------------------

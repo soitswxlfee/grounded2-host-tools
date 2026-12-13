@@ -60,6 +60,21 @@ function P.restore(name)
     P.orig[name] = nil
 end
 
+-- On/off console variables (the game's hidden switches). nil if missing.
+function P.flag(name)
+    local v = P.get(name)
+    if v == nil then return nil end
+    local n = tonumber(v)
+    if n ~= nil then return n ~= 0 end
+    return v:lower() == "true"
+end
+
+function P.setFlag(name, on, label)
+    if P.get(name) == nil then return false, (label or name) .. " isn't in this version of the game" end
+    P.set(name, on and 1 or 0)
+    return true, string.format("%s %s", label or name, on and "on" or "off")
+end
+
 ------------------------------------------------------------------------
 -- Tweaks
 ------------------------------------------------------------------------
@@ -96,6 +111,10 @@ P.TWEAKS = {
       cvars = { ["grass.MaxAsyncTasks"] = 8, ["grass.GrassMap.UseAsyncFetch"] = 1 },
       note = "Lets the game build grass on more threads at once, so running through the yard stutters less." },
 
+    { id = "markers", group = "cpu", kind = "switch", label = "Lighter quest-marker scanning",
+      cvars = { ["hud.MarkerTagActorsPerUpdate"] = 600 },
+      note = "Quest markers that point at the nearest of something check 4,000 actors per update by default. 600 does the same job over a few more frames." },
+
     -- Frame pacing ----------------------------------------------------------
     { id = "fpscap", group = "pace", kind = "choice", label = "Frame cap",
       cvar = "t.MaxFPS",
@@ -112,7 +131,7 @@ P.GROUPS = {
 }
 
 -- Which tweaks the "recommended" button turns on.
-P.RECOMMENDED = { anim = true, gc = true, grass = true, pool = 4096, dlssmodel = 11 }
+P.RECOMMENDED = { anim = true, gc = true, grass = true, markers = true, pool = 4096, dlssmodel = 11 }
 
 function P.byId(id)
     for _, t in ipairs(P.TWEAKS) do if t.id == id then return t end end

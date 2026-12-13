@@ -206,6 +206,14 @@ def i_perf(d, s):
     d.ellipse([cx - s * 0.07, cy - s * 0.07, cx + s * 0.07, cy + s * 0.07], fill=W)
 
 
+def i_build(d, s):
+    # Hammer: head and handle.
+    w = int(s * 0.09)
+    d.polygon([(s * 0.18, s * 0.30), (s * 0.40, s * 0.12), (s * 0.62, s * 0.34), (s * 0.40, s * 0.52)], fill=W)
+    d.line([(s * 0.50, s * 0.42), (s * 0.84, s * 0.80)], fill=W, width=w)
+    d.ellipse([s * 0.78, s * 0.74, s * 0.90, s * 0.86], fill=W)
+
+
 def i_dot(d, s):
     d.ellipse([s * 0.3, s * 0.3, s * 0.7, s * 0.7], fill=W)
 
@@ -224,7 +232,7 @@ def main():
     icons = {
         "players": i_players, "me": i_me, "party": i_party, "spawn": i_spawn, "items": i_items,
         "buffs": i_buffs, "world": i_world, "quests": i_quests, "unlocks": i_unlocks,
-        "settings": i_settings, "dev": i_dev, "perf": i_perf, "dot": i_dot,
+        "settings": i_settings, "dev": i_dev, "build": i_build, "perf": i_perf, "dot": i_dot,
     }
     for name, fn in icons.items():
         icon(fn).save(os.path.join(OUT, f"icon_{name}.png"))
