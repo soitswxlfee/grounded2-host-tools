@@ -14,7 +14,15 @@
 local U = require("util")
 local S = require("store")
 
-local UI = { ROWS = 12, NAV = 10, W = 980.0, H = 660.0, SIDEBAR = 240.0, NAV_H = 40.0, NAV_GAP = 4.0 }
+-- Each build gets a unique object name. The outer (GameInstance) lives for the
+-- whole session, so reusing a name would make Unreal "replace" a live widget.
+local buildSerial = 0
+local function uniqueName(base)
+    buildSerial = buildSerial + 1
+    return FName(string.format("%s_%d_%d", base, buildSerial, math.floor(os.time() % 100000)))
+end
+
+local UI = { ROWS = 12, NAV = 12, W = 980.0, H = 660.0, SIDEBAR = 240.0, NAV_H = 36.0, NAV_GAP = 3.0 }
 
 ------------------------------------------------------------------------
 -- Colours
@@ -271,9 +279,9 @@ function UI.build(ctx)
     local gi = FindFirstOf("GameInstance")
     if not U.valid(gi) then return false end
 
-    widget = StaticConstructObject(StaticFindObject("/Script/UMG.UserWidget"), gi, FName("HivemindMenu"))
+    widget = StaticConstructObject(StaticFindObject("/Script/UMG.UserWidget"), gi, uniqueName("HivemindMenu"))
     pcall(function() widget.bIsFocusable = true end)
-    tree = StaticConstructObject(StaticFindObject("/Script/UMG.WidgetTree"), widget, FName("HivemindTree"))
+    tree = StaticConstructObject(StaticFindObject("/Script/UMG.WidgetTree"), widget, uniqueName("HivemindTree"))
     widget.WidgetTree = tree
 
     local canvas = new("/Script/UMG.CanvasPanel", "HMCanvas")
@@ -811,8 +819,8 @@ function UI.buildESP()
     if U.valid(esp) then return true end
     local gi = FindFirstOf("GameInstance")
     if not U.valid(gi) then return false end
-    esp = StaticConstructObject(StaticFindObject("/Script/UMG.UserWidget"), gi, FName("HivemindESP"))
-    espTree = StaticConstructObject(StaticFindObject("/Script/UMG.WidgetTree"), esp, FName("HivemindESPTree"))
+    esp = StaticConstructObject(StaticFindObject("/Script/UMG.UserWidget"), gi, uniqueName("HivemindESP"))
+    espTree = StaticConstructObject(StaticFindObject("/Script/UMG.WidgetTree"), esp, uniqueName("HivemindESPTree"))
     esp.WidgetTree = espTree
     local canvas = espNew("/Script/UMG.CanvasPanel", "HMEspCanvas")
     espTree.RootWidget = canvas

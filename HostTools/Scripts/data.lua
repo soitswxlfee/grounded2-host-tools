@@ -56,18 +56,11 @@ function D.buffs()
     return cache.buffs
 end
 
+local rowNames -- defined below
+
 -- Quest row names (unique), from every quest table.
 function D.quests()
-    if not cache.quests then
-        local seen, list = {}, {}
-        for _, cat in ipairs(tablesByStruct({ "QuestData" })) do
-            for _, r in ipairs(cat.rows) do
-                if not seen[r] then seen[r] = true; list[#list + 1] = r end
-            end
-        end
-        table.sort(list)
-        cache.quests = list
-    end
+    if not cache.quests then cache.quests = rowNames({ "QuestData" }) end
     return cache.quests
 end
 
@@ -82,6 +75,70 @@ function D.characterRows()
         cache.chars = list
     end
     return cache.chars
+end
+
+-- Unique row names from every table with one of `structs`, sorted.
+rowNames = function(structs)
+    local seen, list = {}, {}
+    for _, cat in ipairs(tablesByStruct(structs)) do
+        for _, r in ipairs(cat.rows) do
+            if not seen[r] then seen[r] = true; list[#list + 1] = r end
+        end
+    end
+    table.sort(list)
+    return list
+end
+
+function D.perks()
+    if not cache.perks then cache.perks = rowNames({ "PerkData" }) end
+    return cache.perks
+end
+
+function D.playerUpgrades()
+    if not cache.upgrades then cache.upgrades = rowNames({ "PlayerUpgradeData" }) end
+    return cache.upgrades
+end
+
+function D.tutorials()
+    if not cache.tutorials then cache.tutorials = rowNames({ "TutorialData" }) end
+    return cache.tutorials
+end
+
+-- Story and world flags ("global variables") from the game's variable bundles.
+-- Returns { { tag, guid, default }, ... } sorted by tag.
+function D.globals()
+    if cache.globals then return cache.globals end
+    local list, seen = {}, {}
+    for _, bundle in ipairs(FindAllOf("GlobalVariableBundle") or {}) do
+        pcall(function()
+            bundle.GlobalVariableValues:ForEach(function(k, v)
+                pcall(function()
+                    local key, entry = k:get(), v:get()
+                    local tag = U.str(entry.Tag)
+                    if tag ~= "" and not seen[tag] then
+                        seen[tag] = true
+                        list[#list + 1] = {
+                            tag = tag, default = entry.DefaultValue,
+                            guid = { A = key.A, B = key.B, C = key.C, D = key.D },
+                        }
+                    end
+                end)
+            end)
+        end)
+    end
+    table.sort(list, function(a, b) return a.tag:lower() < b.tag:lower() end)
+    U.log("globals: %d", #list)
+    cache.globals = list
+    return list
+end
+
+-- Current value of a global, or nil if it can't be read.
+function D.globalValue(g)
+    local lib = StaticFindObject("/Script/OEIGlobalVariables.Default__GlobalVariableConditionalsBP")
+    if not U.valid(lib) then return nil end
+    local ok, v = pcall(function() return lib:GetGlobalValue(g.guid) end)
+    if ok and type(v) == "number" then return v end
+    return nil
 end
 
 -- Creature Blueprint classes that are loaded right now (spawnable with SpawnAI).

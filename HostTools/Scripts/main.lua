@@ -8,8 +8,9 @@ local S = require("store")
 local G = require("game")
 local D = require("data")
 local UI = require("ui")
+local P = require("perf")
 
-local VERSION = "1.0.3"
+local VERSION = "1.1.0"
 
 ------------------------------------------------------------------------
 -- State
@@ -25,6 +26,7 @@ local V = {                 -- values the number rows step through
     qty = 1, mode = "Give", spawnCount = 1, tier = 1, hour = 12, timeSpeed = 1, slomo = 1,
     speed = 1, month = 6, day = 15, arach = 0, omni = 1, enh = 1, clean = 1000, heat = 100,
     upgrade = 10, science = 1000,
+    editMode = 0, animRate = 1, globalValue = 1, perkTier = 1, burgle = 5, radius = 1000,
 }
 local LISTS = {
     qty = { 1, 5, 10, 25, 50, 100, 250, 999 },
@@ -41,11 +43,19 @@ local LISTS = {
     upgrade = { 1, 5, 10, 50 },
     science = { 100, 500, 1000, 5000, 25000 },
     scale = { 0.8, 0.9, 1.0, 1.1, 1.2, 1.35, 1.5 },
+    editMode = { 0, 1, 2 },
+    animRate = { 0.25, 0.5, 1, 1.5, 2, 4 },
+    globalValue = { 0, 1, 2, 3, 4, 5, 10, 25, 50, 100 },
+    perkTier = { 1, 2, 3 },
+    burgle = { 0, 1, 5, 10, 25 },
+    radius = { 500, 1000, 2500, 5000 },
 }
+local EDIT_MODES = { [0] = "Off", [1] = "Preview", [2] = "Edit" }
 local meFlags = {}          -- cheat-manager switches on me: fly, ghost, spectator, ...
 local remembered = nil      -- pawn address the remembered switches were applied to
 local releaseAt = {}        -- extra input releases after closing (the game can re-apply its own)
 local lastPC = nil          -- local controller address, to spot map changes
+local perfApplyAt = {}      -- times to (re)apply saved performance tweaks
 
 local function toast(ok, msg) UI.toast(tostring(msg or ""), ok ~= false) end
 
@@ -579,7 +589,183 @@ function Pages.unlocks()
         act("Add personal upgrade points", function() return G.cheat("AddPersonalUpgradePoints", V.upgrade) end),
         H("Base"),
         cheat("Build all placed blueprints", "BuildAllBuildings"),
+        H("Locked content"),
+        cheat("Unlock test-server (PTS) content", "UnlockAllPTS"),
+        cheat("Unlock monthly tech trees", "UnlockMonthlyTechTrees"),
+        cheat("Unlock every menu screen", "UnlockMenuUI"),
+        cheat("Unlock the SCAB", "UnlockSCAB"),
+        cheat("Turn on SCAB customisation", "ActiveVisualCustomizationSCAB"),
+        cheat("Turn on omni-tool customisation", "ActiveVisualCustomizationOmnitool"),
+        page("Perks by tier", Pages.perks),
+        page("Player upgrades", Pages.upgrades),
+        page("Story and world flags", Pages.globals),
     } }
+end
+
+local function listPage(title, crumb, names, rowFn, empty)
+    local top = stack[#stack]
+    local q = top and top.query or ""
+    local items = { search(top) }
+    local n = 0
+    for _, name in ipairs(names) do
+        if U.matches(name, q) or U.matches(U.pretty(name), q) then
+            items[#items + 1] = rowFn(name)
+            n = n + 1
+            if n >= 200 then items[#items + 1] = info("Showing the first 200. Search to narrow it down."); break end
+        end
+    end
+    if n == 0 then items[#items + 1] = info(#names == 0 and empty or "No matches.") end
+    return { title = title, crumb = crumb, items = items }
+end
+
+function Pages.perks()
+    local pg = listPage("Perks by tier", "Pick a tier, then the perk to unlock at that tier.", D.perks(),
+        function(name)
+            return act(U.pretty(name), function() return G.cheat("UnlockPerkTier", name, V.perkTier) end, { verb = "UNLOCK" })
+        end, "No perk table loaded yet. Load into a world first.")
+    table.insert(pg.items, 2, num("Tier", "perkTier"))
+    return pg
+end
+
+function Pages.upgrades()
+    return listPage("Player upgrades", nil, D.playerUpgrades(),
+        function(name)
+            return act(U.pretty(name), function() return G.cheat("UnlockPlayerUpgrade", name) end, { verb = "UNLOCK" })
+        end, "No upgrade table loaded yet. Load into a world first.")
+end
+
+-- Story and world flags -------------------------------------------------
+
+function Pages.globals()
+    local top = stack[#stack]
+    local q = top and top.query or ""
+    local list = D.globals()
+    local items = { search(top) }
+    local n = 0
+    for _, g in ipairs(list) do
+        if U.matches(g.tag, q) then
+            items[#items + 1] = page(g.tag, Pages.global, { g })
+            n = n + 1
+            if n >= 200 then items[#items + 1] = info("Showing the first 200 of " .. #list .. ". Search to narrow it down."); break end
+        end
+    end
+    if n == 0 then items[#items + 1] = info(#list == 0 and "No flag bundles loaded yet. Load into a world first." or "No matches.") end
+    return { title = "Story and world flags", items = items,
+        crumb = #list .. " flags the story, quests and events read. Changing them can skip or break story steps: keep a backup save." }
+end
+
+function Pages.global(g)
+    local cur = D.globalValue(g)
+    return { title = g.tag, crumb = string.format("Now %s, default %s", cur ~= nil and tostring(cur) or "unknown", tostring(g.default)), items = {
+        H("Flag"),
+        info("Current value", cur ~= nil and tostring(cur) or "unknown"),
+        info("Default value", tostring(g.default)),
+        num("New value", "globalValue"),
+        act("Set it", function() return G.cheat("SetGlobalValue", g.tag, V.globalValue) end, { verb = "SET" }),
+        act("Reset to default", function() return G.cheat("SetGlobalValue", g.tag, g.default) end, { verb = "RESET" }),
+    } }
+end
+
+-- Typed input: the search box text is the argument.
+function Pages.typed(title, crumb, fnName, verb)
+    local top = stack[#stack]
+    local q = top and top.query or ""
+    local items = { search(top), H("Run") }
+    if q == "" then
+        items[#items + 1] = info("Press Enter on the box above and type the name.")
+    else
+        items[#items + 1] = act(string.format("%s \"%s\"", title, q), function() return G.cheat(fnName, q) end, { verb = verb or "RUN" })
+    end
+    return { title = title, crumb = crumb, items = items }
+end
+
+-- Dev ------------------------------------------------------------------
+
+function Pages.dev()
+    return { title = "Dev", crumb = "Developer tools left in the game. Some debug views may draw nothing in the retail build.", items = {
+        H("Debug views"),
+        toggle("Developer fly camera", function() return G.debugCameraOn() end, function(v) return G.setDebugCamera(v) end),
+        meCheatToggle("Freeze everything but players", "playersOnly", "PlayersOnly", "PlayersOnly"),
+        meCheatToggle("Show creature spawn points", "spawnDebug", "ToggleSpawnPointDebug", "ToggleSpawnPointDebug"),
+        cheat("Show actor placement", "ShowActorPlacement"),
+        cheat("Show raid wave stats", "ShowWaveStats"),
+        cheat("Switch to third-person camera", "SetCameraDisplayModeThirdPerson"),
+        H("Building"),
+        { kind = "number", label = "Builder mode", get = function() return EDIT_MODES[V.editMode] end,
+            step = function(d) V.editMode = U.cycle(LISTS.editMode, V.editMode, d) end },
+        act("Apply builder mode", function() return G.cheat("SetEditMode", V.editMode) end),
+        H("Simulation"),
+        meCheatToggle("Sizzle (heat test)", "sizzle", "ToggleSizzle", "ToggleSizzle"),
+        meCheatToggle("Chill (cold test)", "chill", "ToggleChill", "ToggleChill"),
+        meCheatToggle("Alternate recipe mode", "altRecipes", "ToggleAlternateRecipeMode", "ToggleAlternateRecipeMode"),
+        meCheatToggle("Can't swim", "noSwim", "SetCanSwim", "SetCanSwim", { false }, { true }),
+        num("World animation speed", "animRate", "x%s"),
+        act("Apply animation speed", function() return G.cheat("SetGlobalAnimRateScale", V.animRate + 0.0) end),
+        num("Radius", "radius", "%s cm"),
+        act("Swap nearby plants for new ones", function() return G.cheat("SwapNearbyFoliage", V.radius + 0.0) end),
+        H("Encounters and bosses"),
+        page("Spawn an encounter by name", Pages.typed, { "Spawn encounter", "Encounter names come from the game's encounter tables.", "SpawnEncounter", "SPAWN" }),
+        cheat("Advance the boss to its next phase", "AdvanceBossScriptedPhase"),
+        cheat("Win the active defence point", "CompleteActiveDefensePoint"),
+        cheat("New burgle quests", "ForceRegenerateBurgleQuests"),
+        num("Burgle quests done", "burgle"),
+        act("Set burgle quests done", function() return G.cheat("SetCompletedBurgleQuestCount", V.burgle) end),
+        H("Characters"),
+        cheat("Make Wendell follow me", "WendellFollow"),
+        cheat("Knock out my pet", "IncapacitateCurrentPet"),
+        cheat("Teleport to the host", "TeleportToHost"),
+        page("Teleport to a named place", Pages.typed, { "Teleport to", "Uses the map's named locations.", "TeleportToNamedLocation", "GO" }),
+        H("Testing"),
+        cheat("Catch a fish", "Fish"),
+        act("Almost break all my gear", function() return G.cheat("AlmostBreakAllItems") end, { danger = true }),
+        act("Break all my gear", function() return G.cheat("BreakAllItems") end, { danger = true }),
+        page("Show a tutorial", Pages.tutorials),
+    } }
+end
+
+function Pages.tutorials()
+    return listPage("Tutorials", nil, D.tutorials(),
+        function(name) return act(U.pretty(name), function() return G.cheat("ViewTutorial", name) end, { verb = "SHOW" }) end,
+        "No tutorial table loaded yet.")
+end
+
+-- Performance ----------------------------------------------------------
+
+function Pages.perf()
+    local fps = P.fps()
+    local items = {
+        H("Now"),
+        info("Frame rate", fps and string.format("%d FPS", math.floor(fps + 0.5)) or "measuring"),
+        info("DLSS Frame Generation", P.frameGenStatus()),
+        act("Turn on everything recommended", function() return P.applyRecommended() end, { verb = "APPLY" }),
+        act("Put the game's own settings back", function() return P.restoreAll() end, { verb = "RESTORE" }),
+        { kind = "toggle", label = "Apply my tweaks every time the game loads", get = function() return S.get("perfAuto") ~= false end,
+            set = function(v) S.set("perfAuto", v); return true, v and "Tweaks will apply on load" or "Tweaks won't apply on load" end },
+    }
+    for _, g in ipairs(P.GROUPS) do
+        items[#items + 1] = H(g.label)
+        for _, t in ipairs(P.TWEAKS) do
+            if t.group == g.id then
+                local ok = P.available(t)
+                local it
+                if t.kind == "switch" then
+                    it = { kind = "toggle", label = t.label, get = function() return P.isOn(t) end,
+                        set = function(v) return P.setSwitch(t, v) end }
+                else
+                    it = { kind = "number", label = t.label, get = function() return P.choiceLabel(t) end,
+                        step = function(d) P.stepChoice(t, d) end }
+                end
+                it.note = t.note
+                if not ok then
+                    it.disabled = true
+                    it.reason = "This game version doesn't have that setting"
+                    it.label = it.label .. " (not in this build)"
+                end
+                items[#items + 1] = it
+            end
+        end
+    end
+    return { title = "Performance", crumb = "None of these lower a graphics setting. The FPS shown is real frames only, not generated ones.", items = items }
 end
 
 -- Settings -------------------------------------------------------------
@@ -733,6 +919,8 @@ local TABS = {
     { name = "World", icon = "world", page = Pages.world },
     { name = "Quests", icon = "quests", page = Pages.quests },
     { name = "Unlocks", icon = "unlocks", page = Pages.unlocks },
+    { name = "Dev", icon = "dev", page = Pages.dev },
+    { name = "Performance", icon = "perf", page = Pages.perf },
     { name = "Settings", icon = "settings", page = Pages.settings },
 }
 
@@ -792,7 +980,7 @@ end
 
 local function activateItem(it)
     if not it or it.kind == "heading" or it.kind == "info" then return end
-    if it.disabled then toast(false, "Only the host can do that"); return end
+    if it.disabled then toast(false, it.reason or "Only the host can do that"); return end
     local top = stack[#stack]
     if it.kind == "page" then
         push(it.page, it.args)
@@ -869,7 +1057,8 @@ local function render()
     top.title = pg.title
     local crumbs = { TABS[tab].name }
     for i = 2, #stack do crumbs[#crumbs + 1] = stack[i].title or "..." end
-    local crumb = pg.crumb or (#crumbs > 1 and table.concat(crumbs, "   /   ") or nil)
+    local sel = pg.items[top.sel]
+    local crumb = (sel and sel.note) or pg.crumb or (#crumbs > 1 and table.concat(crumbs, "   /   ") or nil)
     if not crumb then
         local count = #G.players()
         crumb = string.format("%d player%s in this game", count, count == 1 and "" or "s")
@@ -925,6 +1114,9 @@ for i, d in ipairs(UPPER) do
     TYPE_CHAR["NUM_" .. d] = tostring(i - 1)
 end
 for _, k in ipairs({ "INS", "DEL", "HOME", "END" }) do HOTKEY_KEYS[#HOTKEY_KEYS + 1] = k end
+-- Typing only (not offered as hotkeys): names often contain _ and dots.
+local TYPE_ONLY = { OEM_MINUS = "_", OEM_PERIOD = "." }
+for k, ch in pairs(TYPE_ONLY) do TYPE_CHAR[k] = ch end
 
 -- One handler per key: capture a hotkey, type into search, or run a hotkey.
 local function onKey(name)
@@ -956,6 +1148,7 @@ end
 do
     local all = { "SPACE" }
     for _, k in ipairs(HOTKEY_KEYS) do all[#all + 1] = k end
+    for k in pairs(TYPE_ONLY) do all[#all + 1] = k end
     for _, name in ipairs(all) do
         if Key[name] then
             RegisterKeyBind(Key[name], function()
@@ -1094,7 +1287,16 @@ LoopAsync(250, function()
         if addr ~= lastPC then
             if lastPC ~= nil then onMapChange() end
             lastPC = addr
+            -- The game re-applies its graphics settings while loading, so apply
+            -- saved performance tweaks a little after, then once more.
+            if addr and S.get("perfAuto") ~= false then perfApplyAt = { U.now() + 3, U.now() + 12 } end
         end
+        if #perfApplyAt > 0 and U.now() >= perfApplyAt[1] then
+            table.remove(perfApplyAt, 1)
+            local ok, n = pcall(P.applySaved)
+            if ok and n > 0 and #perfApplyAt == 0 then U.log("applied %d performance tweaks", n) end
+        end
+        if open then pcall(P.sampleFps) end
         -- Belt and braces: hand the mouse back again shortly after closing.
         if not open and #releaseAt > 0 and U.now() >= releaseAt[1] then
             table.remove(releaseAt, 1)

@@ -101,6 +101,37 @@ function G.cheat(fnName, ...)
     return true, U.pretty(fnName)
 end
 
+------------------------------------------------------------------------
+-- Developer fly camera. Unreal swaps the player onto a separate
+-- DebugCameraController, so turning it off has to go through that one.
+------------------------------------------------------------------------
+
+local function debugCameraPC()
+    for _, pc in ipairs(FindAllOf("DebugCameraController") or {}) do
+        if U.valid(pc) and pc:IsLocalController() then return pc end
+    end
+    return nil
+end
+
+function G.debugCameraOn() return debugCameraPC() ~= nil end
+
+function G.setDebugCamera(on)
+    if on then
+        if debugCameraPC() then return true, "Fly camera already on" end
+        return G.cheat("EnableDebugCamera")
+    end
+    local dcc = debugCameraPC()
+    if not dcc then return true, "Fly camera off" end
+    local cm = dcc.CheatManager
+    if not U.valid(cm) then
+        local cls = StaticFindObject("/Script/Engine.CheatManager")
+        cm = StaticConstructObject(cls, dcc)
+        dcc.CheatManager = cm
+    end
+    cm:DisableDebugCamera()
+    return true, "Fly camera off"
+end
+
 local function location(actor)
     local l = actor:K2_GetActorLocation()
     return { X = l.X, Y = l.Y, Z = l.Z }

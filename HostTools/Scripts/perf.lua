@@ -1,0 +1,247 @@
+-- Performance tweaks. Every tweak here is a console variable the game already
+-- has. None of them lowers a graphics setting: they turn on features the game
+-- ships but hides (frame generation, newer DLSS models), or change how work is
+-- scheduled (threads, memory, garbage collection) so frames come out sooner and
+-- more evenly.
+--
+-- Values are set with console priority, which beats ini and game-setting values.
+-- The value each variable had before HIVEMIND first touched it is kept, so
+-- "Restore" puts the game back exactly as it was.
+local U = require("util")
+local S = require("store")
+
+local P = {}
+
+local KSL = nil
+local function ksl()
+    if not U.valid(KSL) then KSL = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary") end
+    return KSL
+end
+
+local function localPC()
+    for _, pc in ipairs(FindAllOf("PlayerController") or {}) do
+        if U.valid(pc) and pc:IsLocalController() then return pc end
+    end
+    return nil
+end
+
+function P.exec(cmd)
+    local pc = localPC()
+    local ctx = pc or FindFirstOf("GameInstance")
+    if not U.valid(ctx) then return false end
+    local ok = pcall(function() ksl():ExecuteConsoleCommand(ctx, cmd, pc) end)
+    return ok
+end
+
+-- Current value as a string, or nil if the game has no such variable.
+function P.get(name)
+    local ok, v = pcall(function() return ksl():GetConsoleVariableStringValue(name) end)
+    if not ok then return nil end
+    local s = U.str(v)
+    if s == "" then return nil end
+    return s
+end
+
+P.orig = {}   -- name -> value before HIVEMIND changed it
+
+function P.set(name, value)
+    if P.orig[name] == nil then
+        local cur = P.get(name)
+        if cur == nil then return false end
+        P.orig[name] = cur
+    end
+    return P.exec(name .. " " .. tostring(value))
+end
+
+function P.restore(name)
+    local o = P.orig[name]
+    if o == nil then return end
+    P.exec(name .. " " .. o)
+    P.orig[name] = nil
+end
+
+------------------------------------------------------------------------
+-- Tweaks
+------------------------------------------------------------------------
+
+-- kind "switch": cvars set while on, restored when off.
+-- kind "choice": one cvar, a list of { label, value }; the first entry means
+-- "leave it to the game" and restores the original.
+P.TWEAKS = {
+    -- Hidden features ------------------------------------------------------
+    { id = "dlssg", group = "frame", kind = "switch", label = "DLSS Frame Generation",
+      cvars = { ["r.Streamline.DLSSG.Enable"] = 1 },
+      note = "RTX 40 or 50 series. Set the game's upscaler to DLSS and turn V-Sync off. Adds one generated frame per real frame." },
+    { id = "fsrfg", group = "frame", kind = "switch", label = "FSR Frame Generation (any GPU)",
+      cvars = { ["r.FidelityFX.FI.Enabled"] = 1 },
+      note = "Set the game's upscaler to FSR first. Don't use with DLSS Frame Generation." },
+    { id = "dlssmodel", group = "image", kind = "choice", label = "DLSS model",
+      cvar = "r.NGX.DLSS.Preset",
+      choices = { { "Game default", nil }, { "Transformer (preset K)", 11 }, { "Transformer (preset J)", 10 }, { "CNN (preset E)", 5 } },
+      note = "The game ships DLSS 310, which has the newer transformer model. It is much sharper, so you can drop one DLSS quality step and keep the same image." },
+
+    -- Scheduling: no visual change ----------------------------------------
+    { id = "anim", group = "cpu", kind = "switch", label = "Animate creatures on all CPU cores",
+      cvars = { ["a.ParallelAnimUpdate"] = 1, ["a.ParallelAnimEvaluation"] = 1, ["a.ParallelAnimInterpolation"] = 1 },
+      note = "Moves creature and player animation off the game thread. Helps most in big fights and raids." },
+    { id = "gc", group = "cpu", kind = "switch", label = "Fewer clean-up hitches",
+      cvars = { ["gc.TimeBetweenPurgingPendingKillObjects"] = 180, ["s.ForceGCAfterLevelStreamedOut"] = 0,
+                ["s.ContinuouslyIncrementalGCWhileLevelsPendingPurge"] = 0 },
+      note = "Runs Unreal's memory clean-up less often and not every time part of the yard unloads. Uses a little more RAM." },
+    { id = "pool", group = "cpu", kind = "choice", label = "Texture streaming pool",
+      cvar = "r.Streaming.PoolSize",
+      choices = { { "Game default", nil }, { "3 GB", 3072 }, { "4 GB", 4096 }, { "6 GB", 6144 } },
+      note = "More room for textures, so they don't stream out and back in as you turn. 4 GB suits a 12 GB card." },
+    { id = "grass", group = "cpu", kind = "switch", label = "Build grass in the background",
+      cvars = { ["grass.MaxAsyncTasks"] = 8, ["grass.GrassMap.UseAsyncFetch"] = 1 },
+      note = "Lets the game build grass on more threads at once, so running through the yard stutters less." },
+
+    -- Frame pacing ----------------------------------------------------------
+    { id = "fpscap", group = "pace", kind = "choice", label = "Frame cap",
+      cvar = "t.MaxFPS",
+      choices = { { "Game setting", nil }, { "Off", 0 }, { "60", 60 }, { "90", 90 }, { "117 (120 Hz VRR)", 117 },
+                  { "141 (144 Hz VRR)", 141 }, { "162 (165 Hz VRR)", 162 }, { "237 (240 Hz VRR)", 237 } },
+      note = "On a G-Sync or FreeSync screen, a cap just under the refresh rate gives the smoothest frames." },
+}
+
+P.GROUPS = {
+    { id = "frame", label = "Frame generation (hidden by the game)" },
+    { id = "image", label = "Sharper image at the same FPS" },
+    { id = "cpu", label = "Smoother frames (no visual change)" },
+    { id = "pace", label = "Frame pacing" },
+}
+
+-- Which tweaks the "recommended" button turns on.
+P.RECOMMENDED = { anim = true, gc = true, grass = true, pool = 4096, dlssmodel = 11 }
+
+function P.byId(id)
+    for _, t in ipairs(P.TWEAKS) do if t.id == id then return t end end
+    return nil
+end
+
+-- Saved state: S.data.perf = { [id] = true | value }
+local function saved()
+    local p = S.get("perf")
+    if type(p) ~= "table" then p = {}; S.data.perf = p end
+    return p
+end
+
+-- Does the running game have every variable this tweak needs?
+function P.available(t)
+    if t.kind == "choice" then return P.get(t.cvar) ~= nil end
+    for name in pairs(t.cvars) do
+        if P.get(name) == nil then return false end
+    end
+    return true
+end
+
+local function applySwitch(t, on)
+    for name, v in pairs(t.cvars) do
+        if on then P.set(name, v) else P.restore(name) end
+    end
+end
+
+local function applyChoice(t, value)
+    if value == nil then P.restore(t.cvar) else P.set(t.cvar, value) end
+end
+
+function P.isOn(t) return saved()[t.id] == true end
+
+function P.choiceLabel(t)
+    local v = saved()[t.id]
+    for _, c in ipairs(t.choices) do
+        if c[2] == v then return c[1] end
+    end
+    return t.choices[1][1]
+end
+
+function P.setSwitch(t, on)
+    if not P.available(t) then return false, t.label .. " isn't in this version of the game" end
+    applySwitch(t, on)
+    saved()[t.id] = on or nil
+    S.save()
+    return true, string.format("%s %s", t.label, on and "on" or "off")
+end
+
+function P.stepChoice(t, d)
+    local v = saved()[t.id]
+    local idx = 1
+    for i, c in ipairs(t.choices) do if c[2] == v then idx = i end end
+    idx = ((idx - 1 + d) % #t.choices) + 1
+    local value = t.choices[idx][2]
+    if not P.available(t) then return end
+    applyChoice(t, value)
+    saved()[t.id] = value
+    S.save()
+end
+
+-- Re-applies everything saved. Run after each map load, because the game
+-- re-applies its own graphics settings then.
+function P.applySaved()
+    local n = 0
+    for _, t in ipairs(P.TWEAKS) do
+        local v = saved()[t.id]
+        if v ~= nil and P.available(t) then
+            if t.kind == "switch" and v == true then applySwitch(t, true); n = n + 1 end
+            if t.kind == "choice" then applyChoice(t, v); n = n + 1 end
+        end
+    end
+    return n
+end
+
+function P.applyRecommended()
+    local p = saved()
+    for id, v in pairs(P.RECOMMENDED) do
+        local t = P.byId(id)
+        if t and P.available(t) then
+            if t.kind == "switch" then applySwitch(t, true); p[id] = true
+            else applyChoice(t, v); p[id] = v end
+        end
+    end
+    S.save()
+    return true, "Recommended tweaks on"
+end
+
+function P.restoreAll()
+    for name in pairs(P.orig) do P.restore(name) end
+    S.data.perf = {}
+    S.save()
+    return true, "Game settings restored"
+end
+
+------------------------------------------------------------------------
+-- Status
+------------------------------------------------------------------------
+
+-- Frame rate from the engine's own frame time, smoothed. Generated frames
+-- are not counted: this is the real rendered rate.
+local fpsAvg = nil
+function P.sampleFps()
+    local pc = localPC()
+    if not pc then return end
+    local gs = StaticFindObject("/Script/Engine.Default__GameplayStatics")
+    local ok, dt = pcall(function() return gs:GetWorldDeltaSeconds(pc) end)
+    local ok2, dil = pcall(function() return gs:GetGlobalTimeDilation(pc) end)
+    if not ok or not dt or dt <= 0 then return end
+    if ok2 and dil and dil > 0 then dt = dt / dil end
+    local f = 1.0 / dt
+    fpsAvg = fpsAvg and (fpsAvg * 0.8 + f * 0.2) or f
+end
+
+function P.fps() return fpsAvg end
+
+local SUPPORT = {
+    [0] = "Supported", [1] = "Not supported", [2] = "Needs an RTX 40 or 50 series card",
+    [3] = "Update your NVIDIA driver", [4] = "Update Windows", [5] = "Turn on hardware-accelerated GPU scheduling in Windows",
+    [6] = "Needs DirectX 12", [7] = "Not built into this game", [8] = "A capture tool is blocking it",
+}
+
+function P.frameGenStatus()
+    local lib = StaticFindObject("/Script/StreamlineBlueprint.Default__StreamlineLibrary")
+    if not U.valid(lib) then return "Unknown" end
+    local ok, s = pcall(function() return lib:QueryStreamlineFeatureSupport(0) end)
+    if not ok or s == nil then return "Unknown" end
+    return SUPPORT[tonumber(s)] or ("Code " .. tostring(s))
+end
+
+return P

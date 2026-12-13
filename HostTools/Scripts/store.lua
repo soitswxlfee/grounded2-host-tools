@@ -17,6 +17,8 @@ local DEFAULTS = {
     profiles = {},  -- name -> { flags }
     spots = {},     -- list of { name, X, Y, Z }
     me = {},        -- remembered switches for the local player
+    perf = {},      -- performance tweak id -> true | chosen value
+    perfAuto = true,-- re-apply performance tweaks after every load
 }
 
 local function copy(v)

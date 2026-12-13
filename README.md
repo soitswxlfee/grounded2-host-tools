@@ -50,6 +50,20 @@ While the menu is open, the game gets none of your input and you can't be hurt. 
 - **World:** time, time speed, slow motion, month and day (seasonal content), respawn resources, clear an area, reveal the map, arachnophobia mode.
 - **Quests:** start or complete any quest, complete active quests, reset conversations.
 - **Unlocks:** recipes, tech trees, research, perks, key items, POIs, abyss map, map markers, colour themes, science, upgrade points, build all blueprints.
+  - *Locked content:* test-server (PTS) content, monthly tech trees, every menu screen, the SCAB, SCAB and omni-tool customisation, any perk at any tier, any player upgrade.
+  - *Story and world flags:* browse every global variable the story, quests and world events read (from the game's own variable bundles), see its current and default value, and set it.
+- **Dev:** developer tools left in the game.
+  - *Debug views:* developer fly camera, freeze everything but players, creature spawn points, actor placement, raid wave stats, third-person camera.
+  - *Building:* builder edit and preview modes.
+  - *Simulation:* sizzle and chill tests, alternate recipe mode, swimming off, world animation speed, swap nearby plants.
+  - *Encounters:* spawn an encounter by name, advance a boss phase, win the active defence point, burgle quests.
+  - *Testing:* Wendell follow, knock out your pet, teleport to the host or a named place, catch a fish, break gear, show any tutorial.
+- **Performance:** a live FPS readout and tweaks that don't lower any graphics setting.
+  - *Frame generation:* DLSS Frame Generation and FSR Frame Generation. The game ships both but its settings menu hides them.
+  - *Sharper image:* switch DLSS to the transformer model (the game ships DLSS 310), so you can drop a quality step and keep the same image.
+  - *Smoother frames:* animation on all cores, fewer clean-up hitches, a bigger texture pool, grass built in the background.
+  - *Frame pacing:* a frame cap for VRR screens.
+  - Tweaks re-apply after every load, and one button puts the game's own values back.
 - **Settings**
   - *Appearance:* 5 accent colours, menu size, animations on/off.
   - *Player ESP:* names, distance and a health bar through walls.
@@ -57,6 +71,8 @@ While the menu is open, the game gets none of your input and you can't be hurt. 
   - Remember your switches after a restart.
 
 Item, buff, quest and creature lists are read from the game's own data tables while it runs, so they stay current after game updates. Settings are saved in `HostTools/settings.lua`.
+
+Paid content (the Founder's Pack and other store packs) and achievements are deliberately left out.
 
 Most actions use the game's own `SurvivalCheatManager` or its health, survival and status-effect components, so they need host (server) authority. As a guest, those options are greyed out.
 

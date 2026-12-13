@@ -188,6 +188,24 @@ def i_settings(d, s):
     d.ellipse([cx - s * 0.12, cy - s * 0.12, cx + s * 0.12, cy + s * 0.12], fill=(0, 0, 0, 0))
 
 
+def i_dev(d, s):
+    # Code brackets: < / >
+    w = int(s * 0.075)
+    d.line([(s * 0.34, s * 0.28), (s * 0.14, s * 0.5), (s * 0.34, s * 0.72)], fill=W, width=w, joint="curve")
+    d.line([(s * 0.66, s * 0.28), (s * 0.86, s * 0.5), (s * 0.66, s * 0.72)], fill=W, width=w, joint="curve")
+    d.line([(s * 0.57, s * 0.2), (s * 0.43, s * 0.8)], fill=W, width=w)
+
+
+def i_perf(d, s):
+    # Speedometer: open arc, needle, hub.
+    w = int(s * 0.075)
+    d.arc([s * 0.12, s * 0.18, s * 0.88, s * 0.94], 150, 390, fill=W, width=w)
+    cx, cy = s * 0.5, s * 0.56
+    a = math.radians(-50)
+    d.line([(cx, cy), (cx + math.cos(a) * s * 0.28, cy + math.sin(a) * s * 0.28)], fill=W, width=w)
+    d.ellipse([cx - s * 0.07, cy - s * 0.07, cx + s * 0.07, cy + s * 0.07], fill=W)
+
+
 def i_dot(d, s):
     d.ellipse([s * 0.3, s * 0.3, s * 0.7, s * 0.7], fill=W)
 
@@ -206,7 +224,7 @@ def main():
     icons = {
         "players": i_players, "me": i_me, "party": i_party, "spawn": i_spawn, "items": i_items,
         "buffs": i_buffs, "world": i_world, "quests": i_quests, "unlocks": i_unlocks,
-        "settings": i_settings, "dot": i_dot,
+        "settings": i_settings, "dev": i_dev, "perf": i_perf, "dot": i_dot,
     }
     for name, fn in icons.items():
         icon(fn).save(os.path.join(OUT, f"icon_{name}.png"))
