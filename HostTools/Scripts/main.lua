@@ -1867,7 +1867,16 @@ gameLoop(250, function()
         -- Belt and braces: hand the mouse back again shortly after closing.
         if not open and #releaseAt > 0 and U.now() >= releaseAt[1] then
             table.remove(releaseAt, 1)
-            if pc then UI.releaseInput(pc) end
+            if pc then
+                UI.releaseInput(pc)
+                if #releaseAt == 0 then
+                    -- Diagnostics: what still holds input after the last hand-back.
+                    local function q(f) local ok, v = pcall(f); return ok and tostring(v) or "?" end
+                    U.log("input after close: lookIgnored=%s moveIgnored=%s cursor=%s pawn=%s",
+                        q(function() return pc:IsLookInputIgnored() end), q(function() return pc:IsMoveInputIgnored() end),
+                        q(function() return pc.bShowMouseCursor end), q(function() return U.valid(pc.Pawn) end))
+                end
+            end
         end
         G.tick()
         if S.get("remember") then
