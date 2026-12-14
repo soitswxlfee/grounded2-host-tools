@@ -579,7 +579,11 @@ local function releaseInput(pc)
     -- Put input back the way it was when the menu opened. On a menu screen
     -- (title screen, game menus) the game needs its cursor; forcing
     -- gameplay-only input there left the mouse dead, even in the world after.
-    if state.prevCursor then
+    -- Menu screens (no character: title screen, lobby) always need the cursor,
+    -- whatever state we found them in; in the world, restore what was there.
+    local okP, hasPawn = pcall(function() return U.valid(pc.Pawn) end)
+    local menuScreen = okP and not hasPawn
+    if state.prevCursor or menuScreen then
         pcall(function() widgetLib():SetInputMode_GameAndUIEx(pc, nil, 0, false) end)
         pcall(function() pc.bShowMouseCursor = true end)
     else
