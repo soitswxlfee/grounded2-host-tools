@@ -8,10 +8,10 @@ local S = require("store")
 local G = require("game")
 local D = require("data")
 local UI = require("ui")
-local P = require("perf")
+local P = require("cvar")
 local A = require("assets")
 
-local VERSION = "1.6.2"
+local VERSION = "1.7.0"
 
 ------------------------------------------------------------------------
 -- State
@@ -73,7 +73,6 @@ local meFlags = {}          -- cheat-manager switches on me: fly, ghost, spectat
 local remembered = nil      -- pawn address the remembered switches were applied to
 local releaseAt = {}        -- extra input releases after closing (the game can re-apply its own)
 local lastPC = nil          -- local controller address, to spot map changes
-local perfApplyAt = {}      -- times to (re)apply saved performance tweaks
 
 local function toast(ok, msg) UI.toast(tostring(msg or ""), ok ~= false) end
 
@@ -1175,49 +1174,6 @@ function Pages.tutorials()
         "No tutorial table loaded yet.")
 end
 
--- Performance ----------------------------------------------------------
-
-function Pages.perf()
-    local fps = P.fps()
-    local items = {
-        H("Now"),
-        info("Frame rate", fps and string.format("%d FPS", math.floor(fps + 0.5)) or "measuring"),
-        info("DLSS Frame Generation", P.frameGenStatus()),
-        info("Hardware ray tracing", P.rtStatus()),
-        act("Turn on everything recommended", function() return P.applyRecommended() end, { verb = "APPLY",
-            note = "Frame pacing and smoothness tweaks that don't change how the game looks." }),
-        act("Ultra+ graphics", function() return P.applyUltraPlus() end, { verb = "APPLY",
-            note = "Pushes view distance, grass, shadows, detail, lighting and fog past the game's own maximum and turns depth of field off. Costs FPS: pair it with frame generation." }),
-        act("Put the game's own settings back", function() return P.restoreAll() end, { verb = "RESTORE" }),
-        { kind = "toggle", label = "Apply my tweaks every time the game loads", get = function() return S.get("perfAuto") ~= false end,
-            set = function(v) S.set("perfAuto", v); return true, v and "Tweaks will apply on load" or "Tweaks won't apply on load" end },
-    }
-    for _, g in ipairs(P.GROUPS) do
-        items[#items + 1] = H(g.label)
-        for _, t in ipairs(P.TWEAKS) do
-            if t.group == g.id then
-                local ok = P.available(t)
-                local it
-                if t.kind == "switch" then
-                    it = { kind = "toggle", label = t.label, get = function() return P.isOn(t) end,
-                        set = function(v) return P.setSwitch(t, v) end }
-                else
-                    it = { kind = "number", label = t.label, get = function() return P.choiceLabel(t) end,
-                        step = function(d) P.stepChoice(t, d) end }
-                end
-                it.note = t.note
-                if not ok then
-                    it.disabled = true
-                    it.reason = t.requiresRT and "The game didn't start with ray tracing support, so its RT shaders aren't loaded. Turning it on anyway could crash the game."
-                        or "This game version doesn't have that setting"
-                    it.label = it.label .. (t.requiresRT and " (no RT in this build)" or " (not in this build)")
-                end
-                items[#items + 1] = it
-            end
-        end
-    end
-    return { title = "Graphics and performance", crumb = "Frame generation, beyond-max graphics and smoothness tweaks. None of the smoothness tweaks lower a graphics setting. The FPS shown is real frames only, not generated ones.", items = items }
-end
 
 -- Settings -------------------------------------------------------------
 
@@ -1434,13 +1390,14 @@ TABS = {
     { name = "Quests", icon = "quests", page = Pages.quests },
     { name = "Unlocks", icon = "unlocks", page = Pages.unlocks },
     { name = "Dev", icon = "dev", page = Pages.dev },
-    { name = "Graphics", icon = "perf", page = Pages.perf },
     { name = "Settings", icon = "settings", page = Pages.settings },
 }
 
 ------------------------------------------------------------------------
 -- Navigation
 ------------------------------------------------------------------------
+
+UI.NAV = #TABS
 
 for _, p in ipairs({ Pages.items, Pages.itemCat, Pages.buffs, Pages.buffCat, Pages.buffTarget, Pages.quest,
     Pages.quests, Pages.assets, Pages.assetCat, Pages.tables, Pages.dataTable, Pages.globals, Pages.global,
@@ -1617,6 +1574,8 @@ local function setOpen(on)
     if on == open then return end
     open = on
     if on then
+        -- Only one HIVEMIND menu at a time: HIVEMIND Graphics closes itself.
+        U.setShared("HivemindActiveMenu", "main")
         if #stack == 0 then openTab(tab) end
         G.setMenuOpen(true)
         UI.show(true, me())
@@ -1859,16 +1818,7 @@ gameLoop(250, function()
         if addr ~= lastPC then
             if lastPC ~= nil then onMapChange() end
             lastPC = addr
-            -- The game re-applies its graphics settings while loading, so apply
-            -- saved performance tweaks a little after, then once more.
-            if addr and S.get("perfAuto") ~= false then perfApplyAt = { U.now() + 3, U.now() + 12 } end
         end
-        if #perfApplyAt > 0 and U.now() >= perfApplyAt[1] then
-            table.remove(perfApplyAt, 1)
-            local ok, n = pcall(P.applySaved)
-            if ok and n > 0 and #perfApplyAt == 0 then U.log("applied %d performance tweaks", n) end
-        end
-        if open then pcall(P.sampleFps) end
         -- Belt and braces: hand the mouse back again shortly after closing.
         if not open and #releaseAt > 0 and U.now() >= releaseAt[1] then
             table.remove(releaseAt, 1)
@@ -1898,6 +1848,7 @@ gameLoop(250, function()
                 end
             end
         end
+        if open and U.getShared("HivemindActiveMenu") == "gfx" then setOpen(false) end
         if open then
             UI.keepFocus(me())
             render()

@@ -41,6 +41,16 @@ function U.game(fn)
     end)
 end
 
+-- Values shared between UE4SS mods (each mod has its own Lua state).
+function U.setShared(name, value)
+    pcall(function() ModRef:SetSharedVariable(name, value) end)
+end
+
+function U.getShared(name)
+    local ok, v = pcall(function() return ModRef:GetSharedVariable(name) end)
+    return ok and v or nil
+end
+
 function U.clamp(v, lo, hi)
     if v < lo then return lo end
     if v > hi then return hi end

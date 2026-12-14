@@ -75,7 +75,7 @@ def logo_mark(size=256):
     return img.resize((size, size), Image.LANCZOS)
 
 
-def wordmark(w=720, h=150):
+def wordmark(w=720, h=150, sub="H O S T   C O N T R O L   \u2022   G R O U N D E D  2"):
     s = 3
     img = Image.new("RGBA", (w * s, h * s), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
@@ -92,7 +92,6 @@ def wordmark(w=720, h=150):
         col = (240, 242, 245, 255) if i < 4 else AMBER + (255,)
         d.text((x, 0), ch, font=big, fill=col)
         x += d.textlength(ch, font=big) + 6 * s
-    sub = "H O S T   C O N T R O L   \u2022   G R O U N D E D  2"
     d.text((4 * s, 108 * s), sub, font=small, fill=(163, 170, 180, 255))
     img = img.crop(img.getbbox())
     return img.resize((img.width // s, img.height // s), Image.LANCZOS)
@@ -214,6 +213,50 @@ def i_build(d, s):
     d.ellipse([s * 0.78, s * 0.74, s * 0.90, s * 0.86], fill=W)
 
 
+def i_fg(d, s):
+    # Frame generation: two overlapping frames.
+    w = int(s * 0.07)
+    d.rounded_rectangle([s * 0.14, s * 0.22, s * 0.62, s * 0.66], radius=s * 0.05, outline=W, width=w)
+    d.rounded_rectangle([s * 0.38, s * 0.38, s * 0.86, s * 0.82], radius=s * 0.05, fill=W)
+
+
+def i_ultra(d, s):
+    # Star.
+    cx, cy, ro, ri = s / 2, s * 0.52, s * 0.40, s * 0.17
+    pts = []
+    for k in range(10):
+        r = ro if k % 2 == 0 else ri
+        a = math.radians(-90 + 36 * k)
+        pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    d.polygon(pts, fill=W)
+
+
+def i_rt(d, s):
+    # Light source with rays.
+    w = int(s * 0.07)
+    cx = cy = s / 2
+    d.ellipse([cx - s * 0.16, cy - s * 0.16, cx + s * 0.16, cy + s * 0.16], fill=W)
+    for k in range(8):
+        a = math.radians(k * 45)
+        d.line([(cx + math.cos(a) * s * 0.26, cy + math.sin(a) * s * 0.26),
+                (cx + math.cos(a) * s * 0.40, cy + math.sin(a) * s * 0.40)], fill=W, width=w)
+
+
+def i_smooth(d, s):
+    # Smooth wave.
+    w = int(s * 0.08)
+    pts = [(s * (0.12 + 0.76 * i / 40), s * (0.5 - 0.2 * math.sin(i / 40 * 2 * math.pi))) for i in range(41)]
+    d.line(pts, fill=W, width=w, joint="curve")
+
+
+def i_pace(d, s):
+    # Clock.
+    w = int(s * 0.07)
+    d.ellipse([s * 0.14, s * 0.14, s * 0.86, s * 0.86], outline=W, width=w)
+    d.line([(s * 0.5, s * 0.5), (s * 0.5, s * 0.28)], fill=W, width=w)
+    d.line([(s * 0.5, s * 0.5), (s * 0.66, s * 0.6)], fill=W, width=w)
+
+
 def i_dot(d, s):
     d.ellipse([s * 0.3, s * 0.3, s * 0.7, s * 0.7], fill=W)
 
@@ -236,6 +279,15 @@ def main():
     }
     for name, fn in icons.items():
         icon(fn).save(os.path.join(OUT, f"icon_{name}.png"))
+    # HIVEMIND Graphics (separate mod, same look).
+    gout = os.path.join(ROOT, "HivemindGraphics", "Assets")
+    os.makedirs(gout, exist_ok=True)
+    logo_mark(256).save(os.path.join(gout, "logo_mark.png"))
+    soft_glow().save(os.path.join(gout, "glow.png"))
+    wordmark(sub="G R A P H I C S   \u2022   G R O U N D E D  2").save(os.path.join(gout, "graphics_wordmark.png"))
+    for name, fn in {"perf": i_perf, "settings": i_settings, "dot": i_dot, "fg": i_fg, "ultra": i_ultra,
+                     "rt": i_rt, "smooth": i_smooth, "pace": i_pace}.items():
+        icon(fn).save(os.path.join(gout, f"icon_{name}.png"))
     # Preview sheet for the repo README.
     sheet = Image.new("RGBA", (900, 260), (20, 23, 28, 255))
     sheet.alpha_composite(logo_mark(180), (30, 40))

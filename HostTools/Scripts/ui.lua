@@ -68,6 +68,13 @@ local C = {
 }
 UI.C = C
 
+-- Per-mod look: HIVEMIND docks left, HIVEMIND Graphics docks right.
+UI.cfg = {
+    prefix = "Hivemind", side = "left", wordmark = "logo_wordmark.png", name = "HIVEMIND",
+    hints = "F7 Close   Q/E Section   Enter Run   Bksp Back   Tab Search",
+}
+function UI.configure(t) for k, v in pairs(t) do UI.cfg[k] = v end end
+
 function UI.applyTheme(name)
     C.accent = hex(THEME_HEX[name] or THEME_HEX.Amber)
     C.accentSoft = tint(C.accent, 0.14)
@@ -312,9 +319,9 @@ function UI.build(ctx)
     local gi = FindFirstOf("GameInstance")
     if not U.valid(gi) then return false end
 
-    widget = StaticConstructObject(StaticFindObject("/Script/UMG.UserWidget"), gi, uniqueName("HivemindMenu"))
+    widget = StaticConstructObject(StaticFindObject("/Script/UMG.UserWidget"), gi, uniqueName(UI.cfg.prefix .. "Menu"))
     pcall(function() widget.bIsFocusable = true end)
-    tree = StaticConstructObject(StaticFindObject("/Script/UMG.WidgetTree"), widget, uniqueName("HivemindTree"))
+    tree = StaticConstructObject(StaticFindObject("/Script/UMG.WidgetTree"), widget, uniqueName(UI.cfg.prefix .. "Tree"))
     widget.WidgetTree = tree
 
     local canvas = new("/Script/UMG.CanvasPanel", "HMCanvas")
@@ -322,12 +329,14 @@ function UI.build(ctx)
 
     -- The panel, docked left and centred vertically. No drop shadow: it read as a
     -- second, offset box behind the panel.
+    local right = UI.cfg.side == "right"
     local function dockLeft(w, x, y)
         local s = canvas:AddChildToCanvas(w)
-        pcall(function() s:SetAnchors({ Minimum = { X = 0, Y = 0.5 }, Maximum = { X = 0, Y = 0.5 } }) end)
-        pcall(function() s:SetAlignment({ X = 0, Y = 0.5 }) end)
+        local ax = right and 1 or 0
+        pcall(function() s:SetAnchors({ Minimum = { X = ax, Y = 0.5 }, Maximum = { X = ax, Y = 0.5 } }) end)
+        pcall(function() s:SetAlignment({ X = ax, Y = 0.5 }) end)
         s:SetAutoSize(true)
-        s:SetPosition({ X = x, Y = y })
+        s:SetPosition({ X = right and -x or x, Y = y })
         return s
     end
 
@@ -354,13 +363,13 @@ function UI.build(ctx)
     local ms = markOv:AddChildToOverlay(markS); hcenter(ms); vcenter(ms)
     vcenter(brand:AddChildToHorizontalBox(sized("HMMarkBox", 44.0, 44.0, markOv)))
     refs.glow = glow
-    local _, okWord, wordS = image("HMWord", "logo_wordmark.png", 150, 32)
+    local _, okWord, wordS = image("HMWord", UI.cfg.wordmark, 150, 32)
     local wsl = brand:AddChildToHorizontalBox(wordS)
     vcenter(wsl); pad(wsl, 8, 0, 0, 0)
     if not okWord then
         vis(wordS, false)
         local wt = text("HMWordText", 18, "Bold", C.text)
-        setText(wt, "HIVEMIND")
+        setText(wt, UI.cfg.name)
         local wts = brand:AddChildToHorizontalBox(wt)
         vcenter(wts); pad(wts, 8, 0, 0, 0)
     end
@@ -442,7 +451,7 @@ function UI.build(ctx)
     pcall(function() refs.desc:SetAutoWrapText(true) end)
     dv:AddChildToVerticalBox(sized("HMDescS", nil, 40.0, refs.desc))
     refs.hints = text("HMHints", 12, "Regular", C.dim)
-    setText(refs.hints, "F7 Close   Q/E Section   Enter Run   Bksp Back   Tab Search")
+    setText(refs.hints, UI.cfg.hints)
     pad(dv:AddChildToVerticalBox(refs.hints), 0, 8, 0, 0)
 
     ---------------------------------------------------------------- toast (top right of the screen)
@@ -455,11 +464,13 @@ function UI.build(ctx)
     refs.toastText = text("HMToastText", 15, "Bold", C.text)
     local tts = toastH:AddChildToHorizontalBox(refs.toastText)
     vcenter(tts); pad(tts, 10, 0, 0, 0)
+    -- Toasts sit in the top corner away from the panel.
     local tslot = canvas:AddChildToCanvas(toast)
-    pcall(function() tslot:SetAnchors({ Minimum = { X = 1, Y = 0 }, Maximum = { X = 1, Y = 0 } }) end)
-    pcall(function() tslot:SetAlignment({ X = 1, Y = 0 }) end)
+    local tx = right and 0 or 1
+    pcall(function() tslot:SetAnchors({ Minimum = { X = tx, Y = 0 }, Maximum = { X = tx, Y = 0 } }) end)
+    pcall(function() tslot:SetAlignment({ X = tx, Y = 0 }) end)
     tslot:SetAutoSize(true)
-    tslot:SetPosition({ X = -40.0, Y = 40.0 })
+    tslot:SetPosition({ X = right and 40.0 or -40.0, Y = 40.0 })
     refs.toast = toast
     opacity(toast, 0)
 
@@ -542,7 +553,7 @@ local function applyScale()
     local s = (S.get("scale") or 1.0) * state.pop
     for _, w in ipairs({ refs.frame, refs.shadow }) do
         if U.valid(w) then
-            pcall(function() w:SetRenderTransformPivot({ X = 0.0, Y = 0.5 }) end)
+            pcall(function() w:SetRenderTransformPivot({ X = UI.cfg.side == "right" and 1.0 or 0.0, Y = 0.5 }) end)
             w:SetRenderScale({ X = s, Y = s })
         end
     end
@@ -558,7 +569,8 @@ function UI.show(on, pc)
         blockInput(pc, true)
         tween("win", 0.2, 0, 1, function(t)
             opacity(refs.frame, t); opacity(refs.shadow, t)
-            translate(refs.frame, (1 - t) * -36, 0); translate(refs.shadow, (1 - t) * -36, 0)
+            local dx = UI.cfg.side == "right" and 36 or -36
+            translate(refs.frame, (1 - t) * dx, 0); translate(refs.shadow, (1 - t) * dx, 0)
             state.pop = 0.98 + 0.02 * t
             applyScale()
         end)
@@ -568,7 +580,8 @@ function UI.show(on, pc)
         blockInput(pc, false)
         tween("win", 0.12, 1, 0, function(t)
             opacity(refs.frame, t); opacity(refs.shadow, t)
-            translate(refs.frame, (1 - t) * -20, 0); translate(refs.shadow, (1 - t) * -20, 0)
+            local dx = UI.cfg.side == "right" and 20 or -20
+            translate(refs.frame, (1 - t) * dx, 0); translate(refs.shadow, (1 - t) * dx, 0)
         end, function() if not state.open and U.valid(widget) then widget:SetVisibility(1) end end)
     end
 end
@@ -798,8 +811,9 @@ function UI.toast(msg, good)
     setText(refs.toastText, msg, C.text)
     state.toastUntil = U.now() + 3.0
     state.toastShown = true
+    local tdx = UI.cfg.side == "right" and -24 or 24
     tween("toast", 0.18, 0, 1, function(t)
-        opacity(refs.toast, t); translate(refs.toast, (1 - t) * 24, 0)
+        opacity(refs.toast, t); translate(refs.toast, (1 - t) * tdx, 0)
     end)
 end
 
@@ -904,7 +918,7 @@ function UI.buildESP()
     if U.valid(esp) then return true end
     local gi = FindFirstOf("GameInstance")
     if not U.valid(gi) then return false end
-    esp = StaticConstructObject(StaticFindObject("/Script/UMG.UserWidget"), gi, uniqueName("HivemindESP"))
+    esp = StaticConstructObject(StaticFindObject("/Script/UMG.UserWidget"), gi, uniqueName(UI.cfg.prefix .. "ESP"))
     espTree = StaticConstructObject(StaticFindObject("/Script/UMG.WidgetTree"), esp, uniqueName("HivemindESPTree"))
     esp.WidgetTree = espTree
     local canvas = espNew("/Script/UMG.CanvasPanel", "HMEspCanvas")
