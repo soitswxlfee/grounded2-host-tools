@@ -243,6 +243,104 @@ function D.pumpIcons(n)
     return got
 end
 
+------------------------------------------------------------------------
+-- Item categories: the game keeps items in ~45 tables, with separate copies
+-- per expansion area (Garden, Spring, Summer, Tarantula). These merge them
+-- into categories a player recognises. Table_AllItems is a catch-all that
+-- duplicates everything, so it only feeds "Other" with rows no table has.
+------------------------------------------------------------------------
+
+local GROUPS = {
+    { "Weapons and armour", { "Equipment" } },
+    { "Tools", { "Tools", "OmniTool" } },
+    { "Ammo", { "Ammo" } },
+    { "Trinkets and accessories", { "Accessories" } },
+    { "Food, drinks and smoothies", { "Consumables", "Meals", "Smoothies" } },
+    { "Resources and materials", { "NaturalResources", "Resources", "IntermediateMaterials" } },
+    { "Deployables", { "Deployables" } },
+    { "Eggs and hatchery", { "Eggs", "Hatchery" } },
+    { "Buggies and pets", { "PetEquipment", "BuggyBuffing", "RacingBuggies", "Baits" } },
+    { "Key items", { "KeyItems" } },
+    { "Cosmetics", { "Customization" } },
+    { "Holiday", { "HolidayMisc" } },
+    { "Playgrounds and creative", { "PlaygroundBestiary", "UGC" } },
+}
+
+local function groupOf(tableName)
+    local n = tableName:gsub("^Table_Items_", ""):gsub("^DT_Items_", "")
+    for i, g in ipairs(GROUPS) do
+        for _, key in ipairs(g[2]) do
+            if n == key or n:find("^" .. key .. "_") or n:find("^" .. key .. "%d") then return i end
+        end
+    end
+    return nil
+end
+
+-- { { name, entries = { { cat, row } }, sorted = bool }, ... } in GROUPS order.
+function D.itemGroups()
+    if cache.groups then return cache.groups end
+    local groups = {}
+    for i, g in ipairs(GROUPS) do groups[i] = { name = g[1], entries = {}, seen = {} } end
+    local other = { name = "Other", entries = {}, seen = {} }
+    local allItems
+    for _, cat in ipairs(D.items()) do
+        local raw = U.str(cat.table:GetFName())
+        if raw == "Table_AllItems" then
+            allItems = cat
+        else
+            local gi = groupOf(raw)
+            local grp = gi and groups[gi] or other
+            for _, row in ipairs(cat.rows) do
+                if not grp.seen[row] then
+                    grp.seen[row] = true
+                    grp.entries[#grp.entries + 1] = { cat = cat, row = row }
+                end
+            end
+        end
+    end
+    -- Rows only the catch-all table has.
+    if allItems then
+        local known = {}
+        for _, g in ipairs(groups) do for r in pairs(g.seen) do known[r] = true end end
+        for r in pairs(other.seen) do known[r] = true end
+        for _, row in ipairs(allItems.rows) do
+            if not known[row] then other.entries[#other.entries + 1] = { cat = allItems, row = row } end
+        end
+    end
+    local out = {}
+    for _, g in ipairs(groups) do if #g.entries > 0 then out[#out + 1] = g end end
+    if #other.entries > 0 then out[#out + 1] = other end
+    cache.groups = out
+    return out
+end
+
+-- Sorted by real name the first time a category is opened.
+function D.groupEntries(g)
+    if not g.sorted then
+        for _, e in ipairs(g.entries) do e.name = D.name(e.cat, e.row) end
+        table.sort(g.entries, function(a, b) return a.name:lower() < b.name:lower() end)
+        g.sorted = true
+    end
+    return g.entries
+end
+
+-- Search every category by real name and row name, without duplicates.
+function D.searchItems(query, limit)
+    local res, seen = {}, {}
+    for _, g in ipairs(D.itemGroups()) do
+        for _, e in ipairs(g.entries) do
+            if not seen[e.row] then
+                if U.matches(e.row, query) or U.matches(D.name(e.cat, e.row), query) then
+                    seen[e.row] = true
+                    res[#res + 1] = { cat = e.cat, row = e.row, group = g.name }
+                    if #res >= (limit or 150) then return res end
+                end
+            end
+        end
+    end
+    return res
+end
+
 -- Flattened search across categories. Returns { { cat, row }, ... } (max `limit`).
 function D.search(cats, query, limit)
     local res = {}

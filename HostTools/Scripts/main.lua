@@ -11,7 +11,7 @@ local UI = require("ui")
 local P = require("cvar")
 local A = require("assets")
 
-local VERSION = "2.0.0"
+local VERSION = "2.1.0"
 
 ------------------------------------------------------------------------
 -- State
@@ -193,7 +193,7 @@ local Pages = {}
 -- Players --------------------------------------------------------------
 
 function Pages.players()
-    local items = { H("In this game") }
+    local items = { H("Everyone"), page("Actions for everyone in the game", Pages.party), H("In this game") }
     for _, p in ipairs(G.players()) do
         local tags = {}
         for _, k in ipairs({ "god", "frozen", "food", "stamina" }) do
@@ -202,7 +202,7 @@ function Pages.players()
         items[#items + 1] = page(p.name .. (p.isLocal and "  (you)" or ""), Pages.player, { p.name },
             #tags > 0 and table.concat(tags, "  ") or nil)
     end
-    if #items == 1 then items[2] = info("No players yet. Load into a world first.") end
+    if #items == 3 then items[4] = info("No players yet. Load into a world first.") end
     return { title = "Players", items = items }
 end
 
@@ -535,8 +535,7 @@ function Pages.items(target)
             step = function() V.mode = V.mode == "Give" and "Drop" or "Give" end },
     }
     if q ~= "" then
-        cats.withNames = true
-        local res = D.search(cats, q, 150)
+        local res = D.searchItems(q, 150)
         if #res == 0 then
             items[#items + 1] = info("No items match \"" .. q .. "\"")
             return { title = "Items", crumb = "Giving to " .. who, items = items }
@@ -551,11 +550,24 @@ function Pages.items(target)
             for _, f in ipairs(favs) do items[#items + 1] = f end
         end
         items[#items + 1] = H("Categories")
-        for _, cat in ipairs(cats) do
-            items[#items + 1] = page(cat.name, Pages.itemCat, { target, cat }, tostring(#cat.rows))
+        for gi, g in ipairs(D.itemGroups()) do
+            items[#items + 1] = page(g.name, Pages.itemGroup, { target, gi }, tostring(#g.entries))
         end
     end
     return { title = "Items", crumb = "Giving to " .. who, items = items }
+end
+
+function Pages.itemGroup(target, gi)
+    local g = D.itemGroups()[gi]
+    if not g then return { title = "Items", items = { info("This category is gone.") } } end
+    local items = {
+        num("Quantity", "qty"),
+        { kind = "number", label = "Mode", get = function() return V.mode end,
+            step = function() V.mode = V.mode == "Give" and "Drop" or "Give" end },
+    }
+    local grid = {}
+    for _, e in ipairs(D.groupEntries(g)) do grid[#grid + 1] = itemTile(target, e.cat, e.row) end
+    return { title = g.name, items = items, grid = grid }
 end
 
 function Pages.itemCat(target, cat)
@@ -1372,9 +1384,12 @@ local function buildSearchIndex()
         end
     end
     for _, t in ipairs(TABS) do
-        if not SEARCH_SKIP[t.page] then
-            local ok, pg = pcall(t.page, table.unpack(t.args or {}))
-            if ok and pg then add(pg.items, t.name, 1) end
+        -- Combined sections name the pages worth indexing (not item grids or quest lists).
+        for _, pf in ipairs(t.searchPages or { t.page }) do
+            if not SEARCH_SKIP[pf] then
+                local ok, pg = pcall(pf, table.unpack(t.args or {}))
+                if ok and pg then add(pg.items, t.name, 1) end
+            end
         end
     end
     return out
@@ -1405,18 +1420,38 @@ function Pages.search()
     return { title = "Search everything", items = items }
 end
 
+-- A section that holds several pages, with a "Show" row at the top to pick one.
+local viewIndex = {}
+local function views(id, list)
+    return function()
+        local idx = viewIndex[id] or 1
+        local v = list[idx]
+        local ok, pg = pcall(v[2], table.unpack(v[3] or {}))
+        if not ok then pg = { title = v[1], items = { info(tostring(pg)) } } end
+        local chooser = { kind = "number", label = "Show",
+            note = "Left and Right switch between the pages in this section.",
+            get = function() return list[viewIndex[id] or 1][1] end,
+            step = function(d)
+                viewIndex[id] = (((viewIndex[id] or 1) - 1 + d) % #list) + 1
+                local top = stack[#stack]
+                if top then top.query, top.typing, top.sel = "", false, 1 end
+            end }
+        table.insert(pg.items, 1, chooser)
+        return pg
+    end
+end
+
 -- Sidebar order and groups. `group` starts a new heading in the sidebar.
 TABS = {
     { group = "You", name = "My character", icon = "me", page = Pages.me },
     { name = "Players", icon = "players", page = Pages.players },
-    { name = "Everyone", icon = "party", page = Pages.party },
-    { group = "Give", name = "Items", icon = "items", page = Pages.items, args = { "__me" } },
-    { name = "Effects", icon = "buffs", page = Pages.buffs, args = { "__me" } },
+    { group = "Give", name = "Give", icon = "items", page = views("give", {
+        { "Items", Pages.items, { "__me" } }, { "Effects", Pages.buffs, { "__me" } } }), searchPages = {} },
     { group = "World", name = "Creatures", icon = "spawn", page = Pages.spawn },
     { name = "Building", icon = "build", page = Pages.build },
     { name = "World", icon = "world", page = Pages.world },
-    { group = "Progress", name = "Story", icon = "quests", page = Pages.quests },
-    { name = "Unlocks", icon = "unlocks", page = Pages.unlocks },
+    { group = "Progress", name = "Progress", icon = "quests", page = views("progress", {
+        { "Story and quests", Pages.quests }, { "Unlocks", Pages.unlocks } }), searchPages = { Pages.unlocks } },
     { group = "More", name = "Developer", icon = "dev", page = Pages.dev },
     { name = "Settings", icon = "settings", page = Pages.settings },
 }
@@ -1429,7 +1464,7 @@ UI.NAV = #TABS
 UI.NAV_GROUPS = 0
 for _, t in ipairs(TABS) do if t.group then UI.NAV_GROUPS = UI.NAV_GROUPS + 1 end end
 
-for _, p in ipairs({ Pages.items, Pages.itemCat, Pages.buffs, Pages.buffCat, Pages.buffTarget, Pages.quest,
+for _, p in ipairs({ Pages.itemGroup, Pages.party, Pages.items, Pages.itemCat, Pages.buffs, Pages.buffCat, Pages.buffTarget, Pages.quest,
     Pages.quests, Pages.assets, Pages.assetCat, Pages.tables, Pages.dataTable, Pages.globals, Pages.global,
     Pages.creatures, Pages.player, Pages.typed, Pages.perks, Pages.upgrades, Pages.tutorials, Pages.pet,
     Pages.spot, Pages.profile, Pages.hotkeys, Pages.search, Pages.chat }) do

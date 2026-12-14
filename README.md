@@ -34,7 +34,7 @@ The menu fills the screen and sizes itself to your resolution: a sidebar with gr
 
 ## Sections
 
-Sidebar groups: **You** (My character, Players, Everyone), **Give** (Items, Effects), **World** (Creatures, Building, World), **Progress** (Story, Unlocks), **More** (Developer, Settings).
+Sidebar groups: **You** (My character, Players), **Give** (Items and Effects, switched with the Show row), **World** (Creatures, Building, World), **Progress** (Story and quests, and Unlocks, switched with the Show row), **More** (Developer, Settings). Players starts with actions for everyone in the game.
 
 - **Players:** pick anyone in the game.
   - *Protect:* god mode, no hunger or thirst, infinite stamina, infinite breath, heal, revive, remove all status effects.
@@ -62,7 +62,7 @@ Sidebar groups: **You** (My character, Players, Everyone), **Give** (Items, Effe
   - *Cheats:* build without resources, blueprints finish instantly, structural integrity on or off, build all blueprints.
   - *Placement:* grid snapping, weak-spot outline, zooping, grid overlay, builder edit and preview modes.
   - *Hidden:* meta buildings, building customisation, prototype crenellated walls and short roofs, placement debug views.
-- **Items:** an icon grid with each item's real in-game name and icon, read from the game. Search by name across about 2,700 items, favourites, quantity, and give or drop at someone's feet. The selected item's in-game description shows below the grid.
+- **Items:** an icon grid with each item's real in-game name and icon. The game's ~45 item tables (with separate copies per area) are merged into 13 categories: weapons and armour, tools, ammo, trinkets, food and smoothies, resources, deployables, eggs and hatchery, buggies and pets, key items, cosmetics, holiday, and playgrounds; each sorted by name, with no duplicates. Search by name, favourites, quantity, and give or drop at someone's feet.
 - **Effects:** search across about 2,000 status effects (smoothies, mutations, trinkets) and apply them to anyone, with favourites.
 - **World:** time, jump to any day and hour, time speed, slow motion, month and day (seasonal content), respawn resources, clear an area, reveal the map, arachnophobia mode.
   - *World rules:* the game's own custom-game settings, changed live: difficulty, what happens on death, 21 rule switches (free crafting, encounters, creatures ignore players, integrity, stamina, friendly fire, durability, spoiling, damage, pets can't die and more) and 7 rate multipliers.

@@ -362,7 +362,7 @@ local function layout(ctx)
     UI.M, UI.SIDEBAR, UI.GAP, UI.PADC = M, SIDEBAR, GAP, PADC
     UI.ROWS = math.max(6, math.floor(listH / (UI.ROW_H + 1)))
     UI.GRID_COLS = math.max(3, math.floor((contentW + UI.TILE_GAP) / (UI.TILE_W + UI.TILE_GAP)))
-    local controls = 3 * (UI.ROW_H + 1) + 10
+    local controls = 4 * (UI.ROW_H + 1) + 10 -- Show, Search, Quantity, Mode
     UI.GRID_ROWS = math.max(1, math.floor((listH - controls) / (UI.TILE_H + UI.TILE_GAP)))
     local groupsH = (UI.NAV_GROUPS or 0) * 34
     UI.NAV_H = math.max(28, math.min(44, math.floor((H - 2 * M - 2 * 22 - 150 - groupsH) / math.max(1, UI.NAV) - 3)))
