@@ -480,7 +480,7 @@ function UI.build(ctx)
     pcall(function() refs.scrollBox:SetScrollBarVisibility(1) end)
     pcall(function() refs.scrollBox:SetWheelScrollMultiplier(1.0) end)
     -- No rubber-band past either end.
-    pcall(function() refs.scrollBox:SetAllowOverscroll(false) end)
+    pcall(function() refs.scrollBox:SetAllowOverScroll(false) end) -- the engine spells it OverScroll
     pcall(function() refs.scrollBox.AllowOverscroll = false end)
     fill(lh:AddChildToHorizontalBox(refs.scrollBox))
     local sv = new("/Script/UMG.VerticalBox", "HMScrollContent")
@@ -743,6 +743,7 @@ local function syncScrollBox(first, total, visibleMax, unit)
     local key = tostring(unit) .. "/" .. tostring(total)
     if wheel.fixKey ~= key then wheel.fixKey, wheel.botFix = key, 0 end
     local wantEnd = math.max(0, total - visible) * RH
+    wheel.maxOffset = wantEnd
     local okE, endO = pcall(function() return refs.scrollBox:GetScrollOffsetOfEnd() end)
     -- The end offset only updates after Unreal lays out the next frame, so
     -- correct at most every 150 ms to avoid overshooting.
@@ -995,6 +996,11 @@ function UI.step()
     -- Mouse wheel: report which row should now be first.
     if U.valid(refs.scrollBox) then
         local ok, o = pcall(function() return refs.scrollBox:GetScrollOffset() end)
+        -- Hard stop at the last row, on the same frame, before anything draws past it.
+        if ok and type(o) == "number" and wheel.maxOffset and o > wheel.maxOffset + 0.5 then
+            pcall(function() refs.scrollBox:SetScrollOffset(wheel.maxOffset) end)
+            o = wheel.maxOffset
+        end
         if ok and type(o) == "number" and wheel.unit > 0 and math.abs(o - wheel.offset) > 0.5 then
             wheel.offset = o
             events.scrollFirst = math.floor(o / wheel.unit + 0.5) + 1
