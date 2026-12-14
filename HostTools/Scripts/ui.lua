@@ -479,6 +479,9 @@ function UI.build(ctx)
     refs.scrollBox = new("/Script/UMG.ScrollBox", "HMScrollBox")
     pcall(function() refs.scrollBox:SetScrollBarVisibility(1) end)
     pcall(function() refs.scrollBox:SetWheelScrollMultiplier(1.0) end)
+    -- No rubber-band past either end.
+    pcall(function() refs.scrollBox:SetAllowOverscroll(false) end)
+    pcall(function() refs.scrollBox.AllowOverscroll = false end)
     fill(lh:AddChildToHorizontalBox(refs.scrollBox))
     local sv = new("/Script/UMG.VerticalBox", "HMScrollContent")
     refs.scrollBox:AddChild(sv)
@@ -734,6 +737,20 @@ local function syncScrollBox(first, total, visibleMax, unit)
     local visible = math.min(visibleMax or UI.ROWS, total)
     local topH = math.max(0, first - 1) * RH
     local botH = math.max(0, total - (first - 1) - visible) * RH
+    -- The box can scroll until its content's bottom meets the viewport. Nudge
+    -- the bottom spacer so that end is exactly the last whole row: no more
+    -- scrolling past the end and snapping back.
+    local key = tostring(unit) .. "/" .. tostring(total)
+    if wheel.fixKey ~= key then wheel.fixKey, wheel.botFix = key, 0 end
+    local wantEnd = math.max(0, total - visible) * RH
+    local okE, endO = pcall(function() return refs.scrollBox:GetScrollOffsetOfEnd() end)
+    -- The end offset only updates after Unreal lays out the next frame, so
+    -- correct at most every 150 ms to avoid overshooting.
+    if okE and type(endO) == "number" and math.abs(endO - wantEnd) > 1 and U.now() - (wheel.fixAt or 0) > 0.15 then
+        wheel.botFix = (wheel.botFix or 0) + (wantEnd - endO)
+        wheel.fixAt = U.now()
+    end
+    botH = math.max(0, botH + (wheel.botFix or 0))
     if changed(refs.spaceTop, "h", topH) then pcall(function() refs.spaceTop:SetHeightOverride(topH) end) end
     if changed(refs.spaceBot, "h", botH) then pcall(function() refs.spaceBot:SetHeightOverride(botH) end) end
     local want = math.max(0, first - 1) * RH
