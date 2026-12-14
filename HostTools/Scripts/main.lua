@@ -11,7 +11,7 @@ local UI = require("ui")
 local P = require("cvar")
 local A = require("assets")
 
-local VERSION = "1.7.0"
+local VERSION = "1.8.0"
 
 ------------------------------------------------------------------------
 -- State
@@ -470,7 +470,7 @@ local function targetPC(target)
 end
 
 local function itemRow(target, cat, row, showCat)
-    local it = act(U.pretty(row), function()
+    local it = act(D.name(cat, row), function()
         local pc = targetPC(target)
         if not pc then return false, "Player not found" end
         if V.mode == "Drop" then return G.dropItem(pc, cat, row, V.qty) end
@@ -480,6 +480,21 @@ local function itemRow(target, cat, row, showCat)
     it.favKey = favKey("item", cat, row)
     if showCat then it.value = cat.name end
     return it
+end
+
+-- A tile in the item grid: real name and icon from the game.
+local function itemTile(target, cat, row, showCat)
+    local fk = favKey("item", cat, row)
+    return {
+        kind = "tile", cat = cat, row = row, favKey = fk, fav = isFav("item", cat, row),
+        label = D.name(cat, row), showCat = showCat,
+        run = function()
+            local pc = targetPC(target)
+            if not pc then return false, "Player not found" end
+            if V.mode == "Drop" then return G.dropItem(pc, cat, row, V.qty) end
+            return G.giveItem(pc, cat, row, V.qty)
+        end,
+    }
 end
 
 local function buffRow(target, cat, row, showCat)
@@ -520,10 +535,15 @@ function Pages.items(target)
             step = function() V.mode = V.mode == "Give" and "Drop" or "Give" end },
     }
     if q ~= "" then
-        items[#items + 1] = H("Results")
+        cats.withNames = true
         local res = D.search(cats, q, 150)
-        for _, r in ipairs(res) do items[#items + 1] = itemRow(target, r.cat, r.row, true) end
-        if #res == 0 then items[#items + 1] = info("No items match \"" .. q .. "\"") end
+        if #res == 0 then
+            items[#items + 1] = info("No items match \"" .. q .. "\"")
+            return { title = "Items", crumb = "Giving to " .. who, items = items }
+        end
+        local grid = {}
+        for _, r in ipairs(res) do grid[#grid + 1] = itemTile(target, r.cat, r.row, true) end
+        return { title = "Items", crumb = "Giving to " .. who, items = items, grid = grid }
     else
         local favs = favourites("item", cats, itemRow, target)
         if #favs > 0 then
@@ -543,10 +563,10 @@ function Pages.itemCat(target, cat)
         num("Quantity", "qty"),
         { kind = "number", label = "Mode", get = function() return V.mode end,
             step = function() V.mode = V.mode == "Give" and "Drop" or "Give" end },
-        H(cat.name),
     }
-    for _, row in ipairs(cat.rows) do items[#items + 1] = itemRow(target, cat, row) end
-    return { title = cat.name, items = items }
+    local grid = {}
+    for _, row in ipairs(cat.rows) do grid[#grid + 1] = itemTile(target, cat, row) end
+    return { title = cat.name, items = items, grid = grid }
 end
 
 function Pages.buffs(target)
@@ -1408,6 +1428,14 @@ end
 
 local function selectable(it) return it ~= nil and it.kind ~= "heading" end
 
+-- On grid pages, top.sel counts the list rows first, then the tiles.
+local function gridCount(pg) return pg.grid and #pg.grid or 0 end
+local function selected(pg, top)
+    local n = #pg.items
+    if top.sel > n and pg.grid then return pg.grid[top.sel - n] end
+    return pg.items[top.sel]
+end
+
 -- Pages are rebuilt at most a few times a second, or straight after the
 -- player changes something (pageGen bumps). Rebuilding on every redraw made
 -- the menu lag: pages query the game for every switch they show.
@@ -1430,8 +1458,8 @@ local function current()
         top.pg, top.pgGen, top.pgQuery, top.pgAt = pg, pageGen, top.query, U.now()
     end
     local n = #pg.items
-    top.sel = U.clamp(top.sel or 1, 1, math.max(1, n))
-    if not selectable(pg.items[top.sel]) then
+    top.sel = U.clamp(top.sel or 1, 1, math.max(1, n + gridCount(pg)))
+    if top.sel <= n and not selectable(pg.items[top.sel]) then
         for i = top.sel, n do if selectable(pg.items[i]) then top.sel = i; break end end
     end
     return top, pg
@@ -1449,6 +1477,27 @@ end
 local function move(d)
     local top, pg = current()
     if not top then return end
+    if pg.grid then
+        -- Up/Down: by a row of tiles; from the top row, back to the list rows.
+        local nI, nT, cols = #pg.items, #pg.grid, UI.GRID_COLS
+        local s = top.sel
+        local step = (math.abs(d) >= 10) and cols * UI.GRID_ROWS or cols
+        local dir = d > 0 and 1 or -1
+        if s <= nI then
+            if dir > 0 and s >= nI and nT > 0 then top.sel = nI + 1; return end
+            local nxt = s + dir
+            while nxt >= 1 and nxt <= nI and not selectable(pg.items[nxt]) do nxt = nxt + dir end
+            if nxt >= 1 and nxt <= nI then top.sel = nxt end
+            return
+        end
+        local t = s - nI + dir * step
+        if t < 1 then
+            if s - nI <= cols then top.sel = nI else top.sel = nI + 1 end
+        else
+            top.sel = nI + math.min(t, nT)
+        end
+        return
+    end
     local n = #pg.items
     if n == 0 then return end
     local dir = d > 0 and 1 or -1
@@ -1489,13 +1538,19 @@ end
 
 local function activate()
     local top, pg = current()
-    if top then activateItem(pg.items[top.sel]) end
+    if not top then return end
+    local it = selected(pg, top)
+    if it and it.kind == "tile" then invalidate(); run(it.run) else activateItem(it) end
 end
 
 local function change(d)
     invalidate()
     local top, pg = current()
     if not top then return end
+    if pg.grid and top.sel > #pg.items then
+        top.sel = U.clamp(top.sel + d, #pg.items + 1, #pg.items + #pg.grid)
+        return
+    end
     local it = pg.items[top.sel]
     if it and it.kind == "number" and it.disabled then toast(false, it.reason or "Only the host can do that")
     elseif it and it.kind == "number" then it.step(d)
@@ -1524,9 +1579,10 @@ local function render()
     local top, pg = current()
     if not top then return end
     local n, visible = #pg.items, UI.ROWS
+    if pg.grid then visible = n end -- grid pages: the few control rows always show
     local first = (view.top == top) and view.first or 1
     if top.sel < first then first = top.sel end
-    if top.sel > first + visible - 1 then first = top.sel - visible + 1 end
+    if top.sel > first + visible - 1 and top.sel <= n then first = top.sel - visible + 1 end
     if first > 1 and first == top.sel and pg.items[first - 1] and pg.items[first - 1].kind == "heading" then first = first - 1 end
     first = U.clamp(first, 1, math.max(1, n - visible + 1))
     view.first, view.top = first, top
@@ -1553,7 +1609,37 @@ local function render()
     top.title = pg.title
     local crumbs = { TABS[tab].name }
     for i = 2, #stack do crumbs[#crumbs + 1] = stack[i].title or "..." end
-    local sel = pg.items[top.sel]
+    -- Icon grid: keep the selected tile's row on screen.
+    local gridModel
+    if pg.grid then
+        local cols, grows = UI.GRID_COLS, UI.GRID_ROWS
+        local totalRows = math.max(1, math.ceil(#pg.grid / cols))
+        local gfirst = (view.gtop == top) and view.gfirst or 1
+        if top.sel > n then
+            local r = math.ceil((top.sel - n) / cols)
+            if r < gfirst then gfirst = r end
+            if r > gfirst + grows - 1 then gfirst = r - grows + 1 end
+        end
+        gfirst = U.clamp(gfirst, 1, math.max(1, totalRows - grows + 1))
+        view.gfirst, view.gtop = gfirst, top
+        local tilesModel = {}
+        local base = (gfirst - 1) * cols
+        for k = 1, cols * grows do
+            local e = pg.grid[base + k]
+            if not e then break end
+            tilesModel[k] = {
+                label = e.label, fav = e.fav, selected = (n + base + k) == top.sel,
+                icon = D.icon(e.cat, e.row), iconKey = e.favKey,
+            }
+        end
+        gridModel = { tiles = tilesModel, firstRow = gfirst, totalRows = totalRows }
+    end
+
+    local sel = selected(pg, top)
+    if sel and sel.kind == "tile" and not sel.note then
+        local d = D.desc(sel.cat, sel.row)
+        sel.note = (d ~= "" and d or sel.label) .. "      " .. sel.cat.name .. "  /  " .. sel.row
+    end
     local count = #G.players()
     local crumb = table.concat(crumbs, "  /  ") .. string.format("      %d player%s", count, count == 1 and "" or "s")
     local desc = (sel and sel.note) or pg.crumb or ""
@@ -1563,6 +1649,7 @@ local function render()
         role = role, version = "v" .. VERSION, nav = navItems, tab = tab, section = TABS[tab].name,
         title = pg.title, crumb = crumb, desc = desc, key = tostring(tab) .. "/" .. #stack .. "/" .. tostring(top),
         rows = rows, above = first - 1, below = math.max(0, n - (first + visible - 1)), total = n,
+        grid = gridModel,
     })
 end
 
@@ -1710,11 +1797,12 @@ bind(Key.BACKSPACE, function()
 end, { needsOpen = true })
 bind(Key.F, function()
     local top, pg = current()
-    local it = top and pg.items[top.sel]
+    local it = top and selected(pg, top)
     if not it or not it.favKey then return end
     local favs = S.get("favourites")
     favs[it.favKey] = (not favs[it.favKey]) or nil
     S.save()
+    invalidate()
     toast(true, favs[it.favKey] and ("Favourited " .. it.label) or ("Removed " .. it.label))
 end, { needsOpen = true, notTyping = true })
 
@@ -1728,6 +1816,12 @@ bind(Key.LEFT_MOUSE_BUTTON, function()
         local top, pg = current()
         local i = view.first + idx - 1
         if top and selectable(pg.items[i]) then top.sel = i; activateItem(pg.items[i]) end
+    elseif kind == "tile" then
+        local top, pg = current()
+        if top and pg.grid then
+            local i = ((view.gfirst or 1) - 1) * UI.GRID_COLS + idx
+            if pg.grid[i] then top.sel = #pg.items + i; invalidate(); run(pg.grid[i].run) end
+        end
     end
 end, { needsOpen = true })
 
@@ -1761,6 +1855,30 @@ gameLoop(16, function()
             local changed = e.hoverNav ~= nil
             if e.clickNav and not lmbSeen then openTab(e.clickNav); changed = true end
             local top, pg = current()
+            if top and pg.grid and (e.scrollFirst or e.hoverTile or e.clickTile) then
+                local n, cols = #pg.items, UI.GRID_COLS
+                local totalRows = math.max(1, math.ceil(#pg.grid / cols))
+                if e.scrollFirst then
+                    view.gfirst = U.clamp(e.scrollFirst, 1, math.max(1, totalRows - UI.GRID_ROWS + 1))
+                    view.gtop = top
+                    if top.sel > n then
+                        local r = math.ceil((top.sel - n) / cols)
+                        local lastRow = view.gfirst + UI.GRID_ROWS - 1
+                        if r < view.gfirst then top.sel = n + (view.gfirst - 1) * cols + 1 end
+                        if r > lastRow then top.sel = n + math.min(#pg.grid, (lastRow - 1) * cols + 1) end
+                    end
+                end
+                local k = e.clickTile or e.hoverTile
+                if k then
+                    local idx = ((view.gfirst or 1) - 1) * cols + k
+                    if idx <= #pg.grid then
+                        top.sel = n + idx
+                        if e.clickTile and not lmbSeen then invalidate(); run(pg.grid[idx].run) end
+                    end
+                end
+                e.scrollFirst = nil
+                changed = true
+            end
             if top and e.scrollFirst then
                 -- Wheel scrolled the list: move the view, keep the selection inside it.
                 local n = #pg.items

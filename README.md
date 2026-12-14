@@ -56,7 +56,7 @@ While the menu is open, the game gets none of your input and you can't be hurt. 
   - *Cheats:* build without resources, blueprints finish instantly, structural integrity on or off, build all blueprints.
   - *Placement:* grid snapping, weak-spot outline, zooping, grid overlay, builder edit and preview modes.
   - *Hidden:* meta buildings, building customisation, prototype crenellated walls and short roofs, placement debug views.
-- **Items:** search across about 2,700 items, favourites, quantity, and give or drop at someone's feet.
+- **Items:** an icon grid with each item's real in-game name and icon, read from the game. Search by name across about 2,700 items, favourites, quantity, and give or drop at someone's feet. The selected item's in-game description shows below the grid.
 - **Buffs:** search across about 2,000 status effects (smoothies, mutations, trinkets) and apply them to anyone, with favourites.
 - **World:** time, jump to any day and hour, time speed, slow motion, month and day (seasonal content), respawn resources, clear an area, reveal the map, arachnophobia mode.
   - *World rules:* the game's own custom-game settings, changed live: difficulty, what happens on death, 21 rule switches (free crafting, encounters, creatures ignore players, integrity, stamina, friendly fire, durability, spoiling, damage, pets can't die and more) and 7 rate multipliers.

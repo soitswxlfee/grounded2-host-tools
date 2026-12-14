@@ -165,13 +165,64 @@ function D.creatureClasses()
     return out
 end
 
+------------------------------------------------------------------------
+-- Real item names, descriptions and icons, from the game's own helpers.
+-- Cached: names for search, icons only for tiles that are on screen.
+------------------------------------------------------------------------
+
+local rowLib = nil
+local function lib()
+    if not U.valid(rowLib) then rowLib = StaticFindObject("/Script/Maine.Default__SurvivalRowHandleLibrary") end
+    return rowLib
+end
+local function handle(cat, row) return { DataTable = cat.table, RowName = FName(row) } end
+
+local names, descs, icons = {}, {}, {}
+
+function D.name(cat, row)
+    local k = cat.name .. ":" .. row
+    local n = names[k]
+    if n == nil then
+        local ok, v = pcall(function() return lib():GetDisplayNameAsString(handle(cat, row)) end)
+        n = ok and U.str(v) or ""
+        if n == "" then n = U.pretty(row) end
+        names[k] = n
+    end
+    return n
+end
+
+function D.desc(cat, row)
+    local k = cat.name .. ":" .. row
+    local d = descs[k]
+    if d == nil then
+        local ok, v = pcall(function() return lib():GetDisplayDescriptionAsString(handle(cat, row)) end)
+        d = ok and U.str(v) or ""
+        descs[k] = d
+    end
+    return d
+end
+
+-- The item's icon texture (loads it if needed), or nil.
+function D.icon(cat, row)
+    local k = cat.name .. ":" .. row
+    local ic = icons[k]
+    if ic ~= nil then
+        if ic == false then return nil end
+        if U.valid(ic) then return ic end
+    end
+    local ok, v = pcall(function() return lib():GetIcon(handle(cat, row)) end)
+    if ok and U.valid(v) then icons[k] = v; return v end
+    icons[k] = false
+    return nil
+end
+
 -- Flattened search across categories. Returns { { cat, row }, ... } (max `limit`).
 function D.search(cats, query, limit)
     local res = {}
     limit = limit or 150
     for _, cat in ipairs(cats) do
         for _, row in ipairs(cat.rows) do
-            if U.matches(row, query) or U.matches(U.pretty(row), query) then
+            if U.matches(row, query) or U.matches(U.pretty(row), query) or (cats.withNames and U.matches(D.name(cat, row), query)) then
                 res[#res + 1] = { cat = cat, row = row }
                 if #res >= limit then return res end
             end
@@ -185,6 +236,6 @@ function D.findCat(cats, name)
     return nil
 end
 
-function D.reset() cache = {}; creatureCache = nil end
+function D.reset() cache = {}; creatureCache = nil; icons = {} end
 
 return D

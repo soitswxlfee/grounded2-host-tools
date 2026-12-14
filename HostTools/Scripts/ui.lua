@@ -30,7 +30,8 @@ local function uniqueName(base)
     return FName(string.format("%s_%d_%d", base, buildSerial, math.floor(os.time() % 100000)))
 end
 
-local UI = { ROWS = 14, NAV = 13, W = 600.0, H = 960.0, ROW_H = 36.0, DOCK = 38.0 }
+local UI = { ROWS = 14, NAV = 13, W = 600.0, H = 960.0, ROW_H = 36.0, DOCK = 38.0,
+    GRID_COLS = 5, GRID_ROWS = 3, TILE_W = 106.0, TILE_H = 116.0, TILE_GAP = 6.0, ICON = 60.0 }
 
 ------------------------------------------------------------------------
 -- Colours
@@ -106,7 +107,7 @@ end
 
 local widget, tree, worldCtx
 local refs = {}
-local rows, nav = {}, {}
+local rows, nav, tiles = {}, {}, {}
 local state = { contentKey = nil, tab = nil, toastUntil = 0, open = false, pop = 1.0 }
 
 local function new(path, name)
@@ -312,6 +313,27 @@ local function buildDockItem(i, parent)
     return { btn = btn, bg = bg, icon = img, iconFile = nil, hovered = false, pressed = false }
 end
 
+local function buildTile(k, parent)
+    local bg = box("HMTile" .. k, tint(C.white, 0.03), 8, 6, 8, 6, 6)
+    local v = new("/Script/UMG.VerticalBox", "HMTileV" .. k)
+    bg:SetContent(v)
+    local img, _, imgS = image("HMTileIcon" .. k, "icon_dot.png", UI.ICON, UI.ICON)
+    hcenter(v:AddChildToVerticalBox(imgS))
+    local name = text("HMTileName" .. k, 11, "Regular", C.text)
+    pcall(function() name:SetAutoWrapText(true) end)
+    pcall(function() name:SetJustification(1) end) -- centre
+    local ns = v:AddChildToVerticalBox(sized("HMTileNameS" .. k, nil, 32.0, name))
+    pad(ns, 0, 6, 0, 0)
+    local _, _, favS = image("HMTileFav" .. k, "icon_dot.png", 8, 8, C.accent)
+    local cell = new("/Script/UMG.Overlay", "HMTileOv" .. k)
+    cell:AddChildToOverlay(bg)
+    local fs = cell:AddChildToOverlay(favS)
+    pcall(function() fs:SetHorizontalAlignment(3); fs:SetVerticalAlignment(1); fs:SetPadding({ Left = 0, Top = 6, Right = 6, Bottom = 0 }) end)
+    local btn = hitButton("HMTileBtn" .. k, sized("HMTileS" .. k, UI.TILE_W, UI.TILE_H, cell))
+    pad(parent:AddChildToHorizontalBox(btn), 0, 0, UI.TILE_GAP, 0)
+    return { btn = btn, bg = bg, img = img, name = name, fav = favS, hovered = false, pressed = false, iconKey = nil, selT = 0 }
+end
+
 function UI.build(ctx)
     if U.valid(widget) then return true end
     worldCtx = ctx
@@ -425,6 +447,19 @@ function UI.build(ctx)
     sv:AddChildToVerticalBox(refs.spaceTop)
     refs.body = new("/Script/UMG.VerticalBox", "HMBodyV")
     sv:AddChildToVerticalBox(refs.body)
+    -- Icon grid (Items): GRID_ROWS x GRID_COLS tiles under the control rows.
+    refs.grid = new("/Script/UMG.VerticalBox", "HMGrid")
+    pad(sv:AddChildToVerticalBox(refs.grid), 0, 4, 0, 0)
+    tiles = {}
+    for r = 1, UI.GRID_ROWS do
+        local hb = new("/Script/UMG.HorizontalBox", "HMGridRow" .. r)
+        pad(refs.grid:AddChildToVerticalBox(hb), 0, r > 1 and UI.TILE_GAP or 0, 0, 0)
+        for c = 1, UI.GRID_COLS do
+            local k = (r - 1) * UI.GRID_COLS + c
+            tiles[k] = buildTile(k, hb)
+        end
+    end
+    vis(refs.grid, false)
     refs.spaceBot = sized("HMSpaceBot", nil, 0.0)
     sv:AddChildToVerticalBox(refs.spaceBot)
     for i = 1, UI.ROWS do rows[i] = buildRow(i, refs.body) end
@@ -617,6 +652,7 @@ end
 
 function UI.hovered()
     for i, n in ipairs(nav) do if n.hovered then return "nav", i end end
+    for k, t in ipairs(tiles) do if t.hovered then return "tile", k end end
     for i, r in ipairs(rows) do if r.hovered then return "row", i end end
     return nil
 end
@@ -644,12 +680,16 @@ local function rowTween(i, field, target, dur)
 end
 
 local RH = UI.ROW_H + 1 -- row height plus its 1px gap
-local wheel = { offset = 0, set = 0 }
+local wheel = { offset = 0, set = 0, unit = UI.ROW_H + 1 }
 
--- Keeps the ScrollBox in step with the rows main.lua chose to show.
-local function syncScrollBox(first, total)
+-- Keeps the ScrollBox in step with what main.lua chose to show. The unit is
+-- a list row, or a row of tiles on grid pages.
+local function syncScrollBox(first, total, visibleMax, unit)
     if not U.valid(refs.scrollBox) then return end
-    local visible = math.min(UI.ROWS, total)
+    unit = unit or RH
+    if wheel.unit ~= unit then wheel.unit = unit; wheel.offset = -1 end
+    local RH = unit
+    local visible = math.min(visibleMax or UI.ROWS, total)
     local topH = math.max(0, first - 1) * RH
     local botH = math.max(0, total - (first - 1) - visible) * RH
     if changed(refs.spaceTop, "h", topH) then pcall(function() refs.spaceTop:SetHeightOverride(topH) end) end
@@ -723,8 +763,43 @@ function UI.render(m)
             opacity(refs.body, t); translate(refs.body, 0, (1 - t) * 8)
         end)
     end
-    setScroll((m.above or 0) + 1, UI.ROWS, m.total or 0)
-    syncScrollBox((m.above or 0) + 1, m.total or 0)
+    local g = m.grid
+    vis(refs.grid, g ~= nil)
+    if g then
+        local unit = UI.TILE_H + UI.TILE_GAP
+        setScroll(g.firstRow, UI.GRID_ROWS, g.totalRows)
+        syncScrollBox(g.firstRow, g.totalRows, UI.GRID_ROWS, unit)
+        for k, t in ipairs(tiles) do
+            local e = g.tiles[k]
+            if not e then
+                visBtn(t.btn, false)
+                t.entry = nil
+            else
+                visBtn(t.btn, true)
+                t.entry = true
+                setText(t.name, e.label or "", e.disabled and C.dim or C.text)
+                setFont(t.name, 11, e.selected and "Bold" or "Regular")
+                vis(t.fav, e.fav == true)
+                local key = e.iconKey or ""
+                if t.iconKey ~= key then
+                    t.iconKey = key
+                    if e.icon then
+                        pcall(function() t.img:SetBrushResourceObject(e.icon) end)
+                        pcall(function() t.img:SetBrushSize({ X = UI.ICON, Y = UI.ICON }) end)
+                        tintImg(t.img, C.white)
+                    else
+                        setIcon(t.img, "icon_dot.png")
+                        tintImg(t.img, C.dim)
+                    end
+                end
+                local bgc = e.selected and C.accentSoft or (t.hovered and C.rowHover or tint(C.white, 0.03))
+                brush(t.bg, bgc)
+            end
+        end
+    else
+        setScroll((m.above or 0) + 1, UI.ROWS, m.total or 0)
+        syncScrollBox((m.above or 0) + 1, m.total or 0)
+    end
 
     for i, r in ipairs(rows) do
         local row = m.rows[i]
@@ -856,7 +931,7 @@ function UI.step()
         local ok, o = pcall(function() return refs.scrollBox:GetScrollOffset() end)
         if ok and type(o) == "number" and math.abs(o - wheel.offset) > 0.5 then
             wheel.offset = o
-            events.scrollFirst = math.floor(o / RH + 0.5) + 1
+            events.scrollFirst = math.floor(o / wheel.unit + 0.5) + 1
         end
     end
 
@@ -868,6 +943,7 @@ function UI.step()
     local anyPressed = false
     for _, n in ipairs(nav) do if n.pressed then anyPressed = true end end
     for _, r in ipairs(rows) do if r.pressed then anyPressed = true end end
+    for _, t in ipairs(tiles) do if t.pressed then anyPressed = true end end
     if mkey == state.mouseKey and not anyPressed and not state.mouseDown then return end
     state.mouseKey = mkey
 
@@ -875,6 +951,15 @@ function UI.step()
         local entered, released = poll(n)
         if entered then events.hoverNav = i end
         if released then events.clickNav = i end
+    end
+    for k, t in ipairs(tiles) do
+        if t.entry then
+            local entered, released = poll(t)
+            if entered then events.hoverTile = k end
+            if released then events.clickTile = k end
+        else
+            t.hovered, t.pressed = false, false
+        end
     end
     for i, r in ipairs(rows) do
         if r.kind and r.kind ~= "heading" then
@@ -899,7 +984,7 @@ function UI.destroy()
     if U.valid(widget) then pcall(function() widget:RemoveFromParent() end) end
     widget, tree = nil, nil
     blocked = false
-    rows, nav, refs, tweens = {}, {}, {}, {}
+    rows, nav, refs, tweens, tiles = {}, {}, {}, {}, {}
     last = setmetatable({}, { __mode = "k" })
     wheel.offset, wheel.set = 0, 0
     state.contentKey, state.tab, state.open = nil, nil, false
