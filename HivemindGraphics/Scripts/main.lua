@@ -12,10 +12,10 @@ local P = require("tweaks")
 local X = require("extras")
 local O = require("overlay")
 
-local VERSION = "1.1.0"
+local VERSION = "1.2.0"
 
 UI.configure({
-    prefix = "HivemindGfx", side = "right", wordmark = "graphics_wordmark.png", name = "HIVEMIND GRAPHICS",
+    prefix = "HivemindGfx", side = "left", wordmark = "graphics_wordmark.png", name = "HIVEMIND GRAPHICS",
     hints = "F8 Close   Q/E Section   Enter Run   Left/Right Change   Bksp Back",
 })
 UI.NAV = 10
@@ -266,6 +266,12 @@ function Pages.settings()
             step = function(d)
                 S.set("theme", U.cycle(UI.THEMES, S.get("theme"), d))
                 UI.applyTheme(S.get("theme"))
+                UI.destroy(); UI.show(true, me())
+            end },
+        { kind = "number", label = "Background opacity", note = "How much of the game shows through behind the menu.",
+            get = function() return string.format("%d%%", math.floor((S.get("menuOpacity") or 0.94) * 100 + 0.5)) end,
+            step = function(d)
+                S.set("menuOpacity", U.cycle({ 0.6, 0.7, 0.8, 0.9, 0.94, 0.97, 1.0 }, S.get("menuOpacity") or 0.94, d))
                 UI.destroy(); UI.show(true, me())
             end },
         { kind = "number", label = "Menu size", get = function() return string.format("%d%%", math.floor(S.get("scale") * 100 + 0.5)) end,

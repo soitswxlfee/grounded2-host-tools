@@ -28,7 +28,13 @@ HIVEMIND is a premium in-game host menu for Grounded 2. It's a [UE4SS](https://g
 
 While the menu is open, the game gets none of your input and you can't be hurt. God mode stays on after you close it only if you switched it on.
 
+## Layout
+
+The menu fills the screen and sizes itself to your resolution: a sidebar with grouped sections on the left, and the list or item grid filling the rest, with as many rows and tile columns as fit. The backdrop opacity is adjustable in Settings.
+
 ## Sections
+
+Sidebar groups: **You** (My character, Players, Everyone), **Give** (Items, Effects), **World** (Creatures, Building, World), **Progress** (Story, Unlocks), **More** (Developer, Settings).
 
 - **Players:** pick anyone in the game.
   - *Protect:* god mode, no hunger or thirst, infinite stamina, infinite breath, heal, revive, remove all status effects.
@@ -37,36 +43,36 @@ While the menu is open, the game gets none of your input and you can't be hurt. 
   - *Give:* items and buffs.
   - *Move:* teleport to them, bring them to you, freeze, launch.
   - *Troll:* hurt, starve, clear inventory, kill, kick.
-- **Me**
+- **My character**
   - *Survival:* god mode, food, stamina, breath, full restore, hunger can't kill, ignore temperature, wide interaction, remove status effects.
   - *Body:* jump height, gravity, size, perk slots, resource survey slots.
   - *Comfort:* self-revives, food never spoils in your pockets, rest speed, day and night UI colour themes.
   - *Movement:* fly, ghost, move speed, saved spots.
   - *Gear:* one-hit kills, omni-tool tier, enhancement level, tame nearest.
   - *Camera:* free camera, hide HUD, no camera shake.
-- **Party:** send a chat message (optionally read aloud), stop food spoiling in every container, teleport everyone to you, heal/revive/god/unfreeze everyone, recover backpacks, complete party quests, upgrade points, repair all.
-- **Spawn**
+- **Everyone:** send a chat message (optionally read aloud), stop food spoiling in every container, teleport everyone to you, heal/revive/god/unfreeze everyone, recover backpacks, complete party quests, upgrade points, repair all.
+- **Creatures**
   - Any loaded creature, with a count.
   - Spawn and ride 7 mounts at a chosen tier, plus birds.
   - Mount and buggy tools.
   - *Pets:* every tamed creature in the world: summon, max happiness, make any pet rideable, rename, call over, follow or roam, send home.
   - Raid controls: raids on or off, warning, cooldown, threat, end raid.
   - Clear out creatures.
-- **Build:** building switches the developers left in the game.
+- **Building:** building switches the developers left in the game.
   - *Cheats:* build without resources, blueprints finish instantly, structural integrity on or off, build all blueprints.
   - *Placement:* grid snapping, weak-spot outline, zooping, grid overlay, builder edit and preview modes.
   - *Hidden:* meta buildings, building customisation, prototype crenellated walls and short roofs, placement debug views.
 - **Items:** an icon grid with each item's real in-game name and icon, read from the game. Search by name across about 2,700 items, favourites, quantity, and give or drop at someone's feet. The selected item's in-game description shows below the grid.
-- **Buffs:** search across about 2,000 status effects (smoothies, mutations, trinkets) and apply them to anyone, with favourites.
+- **Effects:** search across about 2,000 status effects (smoothies, mutations, trinkets) and apply them to anyone, with favourites.
 - **World:** time, jump to any day and hour, time speed, slow motion, month and day (seasonal content), respawn resources, clear an area, reveal the map, arachnophobia mode.
   - *World rules:* the game's own custom-game settings, changed live: difficulty, what happens on death, 21 rule switches (free crafting, encounters, creatures ignore players, integrity, stamina, friendly fire, durability, spoiling, damage, pets can't die and more) and 7 rate multipliers.
   - *Game mode:* switch between Normal, Relaxed, Hard, Custom and the Creative, Creative with creatures and Inventor modes found in the game's code. Set the New Game+ level.
   - *Map:* map fog, every chip and receiver on the map, respawn at any outpost, alternate repair mode, diving deck unlock.
-- **Quests:** start, complete or reset any quest, complete active quests, reset conversations.
+- **Story:** story and world flags, plus start, complete or reset any quest, complete active quests, reset conversations.
 - **Unlocks:** recipes, tech trees, research, perks, key items, POIs, abyss map, map markers, colour themes, science, upgrade points, build all blueprints.
   - *Locked content:* test-server (PTS) content, monthly tech trees, every menu screen, the SCAB, SCAB and omni-tool customisation, any perk at any tier, any player upgrade.
-  - *Story and world flags:* browse every global variable the story, quests and world events read (from the game's own variable bundles), see its current and default value, and set it.
-- **Dev:** developer tools left in the game.
+  - *Story and world flags* (in Story): browse every global variable the story, quests and world events read (from the game's own variable bundles), see its current and default value, and set it.
+- **Developer:** developer tools left in the game.
   - *Debug views:* developer fly camera, freeze everything but players, creature spawn points, actor placement, raid wave stats, creature numbers, third-person camera.
   - *Hidden features:* the game's 18 `Feature.*` switches, including 4 unfinished prototype screens (inventory, mutation grid, omni-tool upgrades) and the aim-assist switches.
   - *Asset browser:* all 6,491 Blueprints in the game files in 251 folders, searchable. Creatures spawn as creatures (including ones you never meet in normal play), screens open, and anything else is placed in front of you.

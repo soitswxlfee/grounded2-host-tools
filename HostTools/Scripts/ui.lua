@@ -30,8 +30,10 @@ local function uniqueName(base)
     return FName(string.format("%s_%d_%d", base, buildSerial, math.floor(os.time() % 100000)))
 end
 
-local UI = { ROWS = 14, NAV = 13, W = 600.0, H = 960.0, ROW_H = 36.0, DOCK = 38.0,
-    GRID_COLS = 5, GRID_ROWS = 3, TILE_W = 106.0, TILE_H = 116.0, TILE_GAP = 6.0, ICON = 60.0 }
+-- Counts (ROWS, GRID_COLS, GRID_ROWS, NAV_H) are worked out from the screen
+-- size when the menu is built; these are only starting values.
+local UI = { ROWS = 14, NAV = 13, ROW_H = 42.0, NAV_H = 44.0,
+    GRID_COLS = 8, GRID_ROWS = 3, TILE_W = 150.0, TILE_H = 168.0, TILE_GAP = 10.0, ICON = 92.0 }
 
 ------------------------------------------------------------------------
 -- Colours
@@ -266,7 +268,7 @@ local function buildRow(i, parent)
     tile:SetContent(h)
 
     local bar = box("HMRowBar" .. i, C.accent, 2)
-    local barS = sized("HMRowBarS" .. i, 3.0, 16.0, bar)
+    local barS = sized("HMRowBarS" .. i, 3.0, 20.0, bar)
     vcenter(h:AddChildToHorizontalBox(barS))
 
     local _, _, favS = image("HMRowFav" .. i, "icon_dot.png", 8, 8, C.accent)
@@ -283,12 +285,12 @@ local function buildRow(i, parent)
     local ts = h:AddChildToHorizontalBox(trackS)
     vcenter(ts); pad(ts, 8, 0, 0, 0)
 
-    local label = text("HMLabel" .. i, 16, "Regular", C.text)
+    local label = text("HMLabel" .. i, 17, "Regular", C.text)
     local ls = h:AddChildToHorizontalBox(label)
     fill(ls); vcenter(ls); pad(ls, 10, 0, 0, 0)
 
     local val = box("HMVal" .. i, C.none, 5, 7, 1)
-    local valText = text("HMValText" .. i, 13, "Bold", C.accent)
+    local valText = text("HMValText" .. i, 14, "Bold", C.accent)
     val:SetContent(valText)
     local vs = h:AddChildToHorizontalBox(val)
     vcenter(vs); pad(vs, 8, 0, 0, 0)
@@ -302,36 +304,70 @@ local function buildRow(i, parent)
     }
 end
 
-local function buildDockItem(i, parent)
-    local bg = box("HMDock" .. i, C.none, 7, 0, 0)
-    local img, _, imgS = image("HMDockIcon" .. i, "icon_dot.png", 20, 20, C.muted)
-    bg:AddChild(imgS) -- a Border holds one child; centre it
-    pcall(function() bg:SetHorizontalAlignment(2); bg:SetVerticalAlignment(2) end)
-    local cell = sized("HMDockS" .. i, UI.DOCK, UI.DOCK, bg)
-    local btn = hitButton("HMDockBtn" .. i, cell)
-    pad(parent:AddChildToHorizontalBox(btn), i > 1 and 3 or 0, 0, 0, 0)
-    return { btn = btn, bg = bg, icon = img, iconFile = nil, hovered = false, pressed = false }
+local function buildNavItem(i, parent)
+    -- Group heading above the item (hidden unless this item starts a group).
+    local cap = text("HMNavGroup" .. i, 11, "Bold", C.dim)
+    local capSlot = parent:AddChildToVerticalBox(cap)
+    pad(capSlot, 12, i > 1 and 14 or 0, 0, 6)
+    vis(cap, false)
+    local bg = box("HMNav" .. i, C.none, 10, 12, 0)
+    local h = new("/Script/UMG.HorizontalBox", "HMNavH" .. i)
+    bg:SetContent(h)
+    local img, _, imgS = image("HMNavIcon" .. i, "icon_dot.png", 22, 22, C.muted)
+    vcenter(h:AddChildToHorizontalBox(imgS))
+    local label = text("HMNavText" .. i, 16, "Regular", C.muted)
+    local ls = h:AddChildToHorizontalBox(label)
+    vcenter(ls); pad(ls, 14, 0, 0, 0)
+    local btn = hitButton("HMNavBtn" .. i, sized("HMNavS" .. i, nil, UI.NAV_H, bg))
+    pad(parent:AddChildToVerticalBox(btn), 0, i > 1 and 3 or 0, 0, 0)
+    return { btn = btn, bg = bg, icon = img, label = label, cap = cap, iconFile = nil, hovered = false, pressed = false }
 end
 
 local function buildTile(k, parent)
-    local bg = box("HMTile" .. k, tint(C.white, 0.03), 8, 6, 8, 6, 6)
+    local bg = box("HMTile" .. k, tint(C.white, 0.035), 10, 8, 12, 8, 8)
     local v = new("/Script/UMG.VerticalBox", "HMTileV" .. k)
     bg:SetContent(v)
     local img, _, imgS = image("HMTileIcon" .. k, "icon_dot.png", UI.ICON, UI.ICON)
     hcenter(v:AddChildToVerticalBox(imgS))
-    local name = text("HMTileName" .. k, 11, "Regular", C.text)
+    local name = text("HMTileName" .. k, 13, "Regular", C.text)
     pcall(function() name:SetAutoWrapText(true) end)
     pcall(function() name:SetJustification(1) end) -- centre
-    local ns = v:AddChildToVerticalBox(sized("HMTileNameS" .. k, nil, 32.0, name))
-    pad(ns, 0, 6, 0, 0)
-    local _, _, favS = image("HMTileFav" .. k, "icon_dot.png", 8, 8, C.accent)
+    local ns = v:AddChildToVerticalBox(sized("HMTileNameS" .. k, nil, 38.0, name))
+    pad(ns, 0, 8, 0, 0)
+    local _, _, favS = image("HMTileFav" .. k, "icon_dot.png", 9, 9, C.accent)
     local cell = new("/Script/UMG.Overlay", "HMTileOv" .. k)
     cell:AddChildToOverlay(bg)
     local fs = cell:AddChildToOverlay(favS)
-    pcall(function() fs:SetHorizontalAlignment(3); fs:SetVerticalAlignment(1); fs:SetPadding({ Left = 0, Top = 6, Right = 6, Bottom = 0 }) end)
+    pcall(function() fs:SetHorizontalAlignment(3); fs:SetVerticalAlignment(1); fs:SetPadding({ Left = 0, Top = 8, Right = 8, Bottom = 0 }) end)
     local btn = hitButton("HMTileBtn" .. k, sized("HMTileS" .. k, UI.TILE_W, UI.TILE_H, cell))
     pad(parent:AddChildToHorizontalBox(btn), 0, 0, UI.TILE_GAP, 0)
-    return { btn = btn, bg = bg, img = img, name = name, fav = favS, hovered = false, pressed = false, iconKey = nil, selT = 0 }
+    return { btn = btn, bg = bg, img = img, name = name, fav = favS, hovered = false, pressed = false, iconKey = nil }
+end
+
+-- Sizes everything from the screen: the menu fills the viewport (in Slate
+-- units, so it follows the game's UI scaling) and the number of list rows,
+-- grid columns and grid rows is whatever fits.
+local function layout(ctx)
+    local W, H = 1920.0, 1080.0
+    local lib = StaticFindObject("/Script/UMG.Default__WidgetLayoutLibrary")
+    pcall(function()
+        local size = lib:GetViewportSize(ctx)
+        local scale = lib:GetViewportScale(ctx)
+        if size and size.X and size.X > 0 and scale and scale > 0 then W, H = size.X / scale, size.Y / scale end
+    end)
+    local M, SIDEBAR, GAP, PADC = 32.0, 270.0, 18.0, 28.0
+    local contentW = W - 2 * M - SIDEBAR - GAP - 2 * PADC - 16
+    local headerH, descH = 104.0, 96.0
+    local listH = H - 2 * M - 2 * PADC - headerH - descH - 12
+    UI.M, UI.SIDEBAR, UI.GAP, UI.PADC = M, SIDEBAR, GAP, PADC
+    UI.ROWS = math.max(6, math.floor(listH / (UI.ROW_H + 1)))
+    UI.GRID_COLS = math.max(3, math.floor((contentW + UI.TILE_GAP) / (UI.TILE_W + UI.TILE_GAP)))
+    local controls = 3 * (UI.ROW_H + 1) + 10
+    UI.GRID_ROWS = math.max(1, math.floor((listH - controls) / (UI.TILE_H + UI.TILE_GAP)))
+    local groupsH = (UI.NAV_GROUPS or 0) * 34
+    UI.NAV_H = math.max(28, math.min(44, math.floor((H - 2 * M - 2 * 22 - 150 - groupsH) / math.max(1, UI.NAV) - 3)))
+    UI.LIST_H = listH
+    U.log("menu layout %dx%d: %d rows, %dx%d tiles", math.floor(W), math.floor(H), UI.ROWS, UI.GRID_COLS, UI.GRID_ROWS)
 end
 
 function UI.build(ctx)
@@ -340,6 +376,7 @@ function UI.build(ctx)
     refs, rows, nav, textures = {}, {}, {}, {}
     local gi = FindFirstOf("GameInstance")
     if not U.valid(gi) then return false end
+    layout(ctx)
 
     widget = StaticConstructObject(StaticFindObject("/Script/UMG.UserWidget"), gi, uniqueName(UI.cfg.prefix .. "Menu"))
     pcall(function() widget.bIsFocusable = true end)
@@ -349,43 +386,39 @@ function UI.build(ctx)
     local canvas = new("/Script/UMG.CanvasPanel", "HMCanvas")
     tree.RootWidget = canvas
 
-    -- The panel, docked left and centred vertically. No drop shadow: it read as a
-    -- second, offset box behind the panel.
-    local right = UI.cfg.side == "right"
-    local function dockLeft(w, x, y)
+    local function fullScreen(w, inset)
         local s = canvas:AddChildToCanvas(w)
-        local ax = right and 1 or 0
-        pcall(function() s:SetAnchors({ Minimum = { X = ax, Y = 0.5 }, Maximum = { X = ax, Y = 0.5 } }) end)
-        pcall(function() s:SetAlignment({ X = ax, Y = 0.5 }) end)
-        s:SetAutoSize(true)
-        s:SetPosition({ X = right and -x or x, Y = y })
+        pcall(function() s:SetAnchors({ Minimum = { X = 0, Y = 0 }, Maximum = { X = 1, Y = 1 } }) end)
+        pcall(function() s:SetOffsets({ Left = inset, Top = inset, Right = inset, Bottom = inset }) end)
         return s
     end
 
-    local panel = box("HMPanel", C.panel, 14, 0, 0)
-    pcall(function() panel:SetClipping(1) end) -- keep the header inside the rounded corners
-    refs.frame = sized("HMFrame", UI.W, UI.H, panel)
-    dockLeft(refs.frame, 48.0, 0.0)
+    -- Opaque backdrop over the whole screen.
+    local alpha = S.get("menuOpacity") or 0.94
+    refs.shadow = box("HMBackdrop", hex("06080B", alpha), 0)
+    fullScreen(refs.shadow, 0)
 
-    local v = new("/Script/UMG.VerticalBox", "HMPanelV")
-    panel:SetContent(v)
+    -- Sidebar + content, filling the screen inside a margin.
+    local frame = new("/Script/UMG.HorizontalBox", "HMFrame")
+    fullScreen(frame, UI.M)
+    refs.frame = frame
 
-    ---------------------------------------------------------------- header
-    local header = box("HMHeader", C.header, 14, 18, 14, 18, 12)
-    v:AddChildToVerticalBox(header)
-    local hv = new("/Script/UMG.VerticalBox", "HMHeaderV")
-    header:SetContent(hv)
+    ---------------------------------------------------------------- sidebar
+    local side = box("HMSide", C.header, 14, 18, 22, 18, 18)
+    frame:AddChildToHorizontalBox(sized("HMSideS", UI.SIDEBAR, nil, side))
+    local sv0 = new("/Script/UMG.VerticalBox", "HMSideV")
+    side:SetContent(sv0)
 
     local brand = new("/Script/UMG.HorizontalBox", "HMBrand")
-    hv:AddChildToVerticalBox(brand)
+    sv0:AddChildToVerticalBox(brand)
     local markOv = new("/Script/UMG.Overlay", "HMMarkOv")
-    local glow, _, glowS = image("HMGlow", "glow.png", 54, 54, tint(C.accent, 0.5))
+    local glow, _, glowS = image("HMGlow", "glow.png", 58, 58, tint(C.accent, 0.5))
     local gs = markOv:AddChildToOverlay(glowS); hcenter(gs); vcenter(gs)
-    local _, _, markS = image("HMMark", "logo_mark.png", 36, 36)
+    local _, _, markS = image("HMMark", "logo_mark.png", 38, 38)
     local ms = markOv:AddChildToOverlay(markS); hcenter(ms); vcenter(ms)
-    vcenter(brand:AddChildToHorizontalBox(sized("HMMarkBox", 44.0, 44.0, markOv)))
+    vcenter(brand:AddChildToHorizontalBox(sized("HMMarkBox", 46.0, 46.0, markOv)))
     refs.glow = glow
-    local _, okWord, wordS = image("HMWord", UI.cfg.wordmark, 150, 32)
+    local _, okWord, wordS = image("HMWord", UI.cfg.wordmark, 160, 34)
     local wsl = brand:AddChildToHorizontalBox(wordS)
     vcenter(wsl); pad(wsl, 8, 0, 0, 0)
     if not okWord then
@@ -395,50 +428,56 @@ function UI.build(ctx)
         local wts = brand:AddChildToHorizontalBox(wt)
         vcenter(wts); pad(wts, 8, 0, 0, 0)
     end
-    fill(brand:AddChildToHorizontalBox(box("HMBrandSpacer", C.none, 0)))
-    local pill = box("HMPill", tint(C.good, 0.16), 9, 8, 2)
+
+    local navList = new("/Script/UMG.VerticalBox", "HMNavList")
+    pad(sv0:AddChildToVerticalBox(navList), 0, 24, 0, 0)
+    for i = 1, UI.NAV do nav[i] = buildNavItem(i, navList) end
+
+    fill(sv0:AddChildToVerticalBox(box("HMSideSpacer", C.none, 0)))
+    local foot = new("/Script/UMG.HorizontalBox", "HMSideFoot")
+    sv0:AddChildToVerticalBox(foot)
+    local pill = box("HMPill", tint(C.good, 0.16), 9, 9, 3)
     local pillH = new("/Script/UMG.HorizontalBox", "HMPillH")
     pill:SetContent(pillH)
     local dot, _, dotS = image("HMPillDot", "icon_dot.png", 8, 8, C.good)
     vcenter(pillH:AddChildToHorizontalBox(dotS))
     local pillText = text("HMPillText", 12, "Bold", C.good)
     local pts = pillH:AddChildToHorizontalBox(pillText)
-    vcenter(pts); pad(pts, 5, 0, 0, 0)
-    vcenter(brand:AddChildToHorizontalBox(pill))
+    vcenter(pts); pad(pts, 6, 0, 0, 0)
+    vcenter(foot:AddChildToHorizontalBox(pill))
     local ver = text("HMVersion", 12, "Regular", C.dim)
-    local vsl = brand:AddChildToHorizontalBox(ver)
-    vcenter(vsl); pad(vsl, 8, 0, 0, 0)
+    local vsl = foot:AddChildToHorizontalBox(ver)
+    vcenter(vsl); pad(vsl, 10, 0, 0, 0)
     refs.pill, refs.pillDot, refs.pillText, refs.version = pill, dot, pillText, ver
 
-    -- Section dock: one icon per section.
-    local dock = new("/Script/UMG.HorizontalBox", "HMDockRow")
-    pad(hv:AddChildToVerticalBox(dock), 0, 12, 0, 0)
-    for i = 1, UI.NAV do nav[i] = buildDockItem(i, dock) end
+    ---------------------------------------------------------------- content
+    local content = box("HMContent", C.panel, 14, UI.PADC, 22, UI.PADC, 18)
+    local cs = frame:AddChildToHorizontalBox(content)
+    fill(cs); pad(cs, UI.GAP, 0, 0, 0)
+    local v = new("/Script/UMG.VerticalBox", "HMContentV")
+    content:SetContent(v)
 
-    ---------------------------------------------------------------- title
-    local titleBox = box("HMTitleBox", C.none, 0, 18, 12, 18, 6)
-    v:AddChildToVerticalBox(titleBox)
     local tv = new("/Script/UMG.VerticalBox", "HMTitles")
-    titleBox:SetContent(tv)
-    refs.section = text("HMSection", 12, "Bold", C.accent)
+    v:AddChildToVerticalBox(tv)
+    refs.section = text("HMSection", 13, "Bold", C.accent)
     tv:AddChildToVerticalBox(refs.section)
-    refs.title = text("HMTitle", 26, "Bold", C.text)
-    pad(tv:AddChildToVerticalBox(refs.title), 0, 1, 0, 0)
-    refs.crumb = text("HMCrumb", 13, "Regular", C.muted)
-    pad(tv:AddChildToVerticalBox(refs.crumb), 0, 1, 0, 0)
-    divider(tv, "HMDivTop", 10, 0)
+    refs.title = text("HMTitle", 30, "Bold", C.text)
+    pad(tv:AddChildToVerticalBox(refs.title), 0, 2, 0, 0)
+    refs.crumb = text("HMCrumb", 14, "Regular", C.muted)
+    pad(tv:AddChildToVerticalBox(refs.crumb), 0, 2, 0, 0)
+    divider(tv, "HMDivTop", 14, 4)
 
-    ---------------------------------------------------------------- list + scrollbar
-    local listBox = box("HMListBox", C.none, 0, 12, 4, 10, 4)
-    pcall(function() listBox:SetClipping(1) end) -- never draw rows over the strip below
+    ---------------------------------------------------------------- list / grid + scrollbar
+    local listBox = box("HMListBox", C.none, 0, 0, 4, 0, 4)
+    pcall(function() listBox:SetClipping(1) end)
     fill(v:AddChildToVerticalBox(listBox))
     local lh = new("/Script/UMG.HorizontalBox", "HMListH")
     listBox:SetContent(lh)
     -- Mouse wheel: a native ScrollBox sized to the whole list scrolls by itself
-    -- (no widget input hooks, which crash UE4SS). Only UI.ROWS row widgets
-    -- exist; spacers above and below keep them where the scroll offset is.
+    -- (no widget input hooks, which crash UE4SS). Only the visible row and tile
+    -- widgets exist; spacers above and below keep them where the offset is.
     refs.scrollBox = new("/Script/UMG.ScrollBox", "HMScrollBox")
-    pcall(function() refs.scrollBox:SetScrollBarVisibility(1) end) -- our own thin bar is drawn instead
+    pcall(function() refs.scrollBox:SetScrollBarVisibility(1) end)
     pcall(function() refs.scrollBox:SetWheelScrollMultiplier(1.0) end)
     fill(lh:AddChildToHorizontalBox(refs.scrollBox))
     local sv = new("/Script/UMG.VerticalBox", "HMScrollContent")
@@ -447,9 +486,8 @@ function UI.build(ctx)
     sv:AddChildToVerticalBox(refs.spaceTop)
     refs.body = new("/Script/UMG.VerticalBox", "HMBodyV")
     sv:AddChildToVerticalBox(refs.body)
-    -- Icon grid (Items): GRID_ROWS x GRID_COLS tiles under the control rows.
     refs.grid = new("/Script/UMG.VerticalBox", "HMGrid")
-    pad(sv:AddChildToVerticalBox(refs.grid), 0, 4, 0, 0)
+    pad(sv:AddChildToVerticalBox(refs.grid), 0, 8, 0, 0)
     tiles = {}
     for r = 1, UI.GRID_ROWS do
         local hb = new("/Script/UMG.HorizontalBox", "HMGridRow" .. r)
@@ -467,45 +505,40 @@ function UI.build(ctx)
     local sbTrack = box("HMScrollTrack", tint(C.white, 0.04), 2, 0, 0)
     local sbV = new("/Script/UMG.VerticalBox", "HMScrollV")
     sbTrack:SetContent(sbV)
-    local topSp = box("HMScrollTop", C.none, 0)
-    refs.sbTopSlot = sbV:AddChildToVerticalBox(topSp)
+    refs.sbTopSlot = sbV:AddChildToVerticalBox(box("HMScrollTop", C.none, 0))
     refs.sbThumb = box("HMScrollThumb", tint(C.white, 0.28), 2)
     refs.sbThumbSlot = sbV:AddChildToVerticalBox(refs.sbThumb)
-    local botSp = box("HMScrollBot", C.none, 0)
-    refs.sbBotSlot = sbV:AddChildToVerticalBox(botSp)
-    refs.scroll = sized("HMScrollS", 4.0, UI.ROWS * (UI.ROW_H + 1), sbTrack)
-    local scs = lh:AddChildToHorizontalBox(refs.scroll)
-    pad(scs, 6, 2, 0, 0)
+    refs.sbBotSlot = sbV:AddChildToVerticalBox(box("HMScrollBot", C.none, 0))
+    refs.scroll = sized("HMScrollS", 5.0, UI.LIST_H, sbTrack)
+    pad(lh:AddChildToHorizontalBox(refs.scroll), 10, 2, 0, 0)
 
     ---------------------------------------------------------------- description + hints
-    local descBox = box("HMDesc", C.strip, 0, 18, 10, 18, 10)
-    v:AddChildToVerticalBox(descBox)
+    local descBox = box("HMDesc", C.strip, 10, 18, 12, 18, 12)
+    pad(v:AddChildToVerticalBox(descBox), 0, 10, 0, 0)
     local dv = new("/Script/UMG.VerticalBox", "HMDescV")
     descBox:SetContent(dv)
-    refs.desc = text("HMDescText", 14, "Regular", C.muted)
+    refs.desc = text("HMDescText", 15, "Regular", C.muted)
     pcall(function() refs.desc:SetAutoWrapText(true) end)
-    dv:AddChildToVerticalBox(sized("HMDescS", nil, 40.0, refs.desc))
-    refs.hints = text("HMHints", 12, "Regular", C.dim)
+    dv:AddChildToVerticalBox(sized("HMDescS", nil, 44.0, refs.desc))
+    refs.hints = text("HMHints", 13, "Regular", C.dim)
     setText(refs.hints, UI.cfg.hints)
     pad(dv:AddChildToVerticalBox(refs.hints), 0, 8, 0, 0)
 
-    ---------------------------------------------------------------- toast (top right of the screen)
-    local toast = box("HMToast", hex("0B0E13", 0.94), 10, 14, 9)
+    ---------------------------------------------------------------- toast (top right)
+    local toast = box("HMToast", hex("0B0E13", 0.97), 10, 16, 10)
     local toastH = new("/Script/UMG.HorizontalBox", "HMToastH")
     toast:SetContent(toastH)
     local tbar = box("HMToastBar", C.good, 2)
     refs.toastBar = tbar
-    vcenter(toastH:AddChildToHorizontalBox(sized("HMToastBarS", 3.0, 18.0, tbar)))
-    refs.toastText = text("HMToastText", 15, "Bold", C.text)
+    vcenter(toastH:AddChildToHorizontalBox(sized("HMToastBarS", 3.0, 20.0, tbar)))
+    refs.toastText = text("HMToastText", 16, "Bold", C.text)
     local tts = toastH:AddChildToHorizontalBox(refs.toastText)
     vcenter(tts); pad(tts, 10, 0, 0, 0)
-    -- Toasts sit in the top corner away from the panel.
     local tslot = canvas:AddChildToCanvas(toast)
-    local tx = right and 0 or 1
-    pcall(function() tslot:SetAnchors({ Minimum = { X = tx, Y = 0 }, Maximum = { X = tx, Y = 0 } }) end)
-    pcall(function() tslot:SetAlignment({ X = tx, Y = 0 }) end)
+    pcall(function() tslot:SetAnchors({ Minimum = { X = 1, Y = 0 }, Maximum = { X = 1, Y = 0 } }) end)
+    pcall(function() tslot:SetAlignment({ X = 1, Y = 0 }) end)
     tslot:SetAutoSize(true)
-    tslot:SetPosition({ X = right and 40.0 or -40.0, Y = 40.0 })
+    tslot:SetPosition({ X = -(UI.M + 20), Y = UI.M + 20 })
     refs.toast = toast
     opacity(toast, 0)
 
@@ -586,9 +619,9 @@ end
 
 local function applyScale()
     local s = (S.get("scale") or 1.0) * state.pop
-    for _, w in ipairs({ refs.frame, refs.shadow }) do
+    for _, w in ipairs({ refs.frame }) do
         if U.valid(w) then
-            pcall(function() w:SetRenderTransformPivot({ X = UI.cfg.side == "right" and 1.0 or 0.0, Y = 0.5 }) end)
+            pcall(function() w:SetRenderTransformPivot({ X = 0.5, Y = 0.5 }) end)
             w:SetRenderScale({ X = s, Y = s })
         end
     end
@@ -604,8 +637,7 @@ function UI.show(on, pc)
         blockInput(pc, true)
         tween("win", 0.2, 0, 1, function(t)
             opacity(refs.frame, t); opacity(refs.shadow, t)
-            local dx = UI.cfg.side == "right" and 36 or -36
-            translate(refs.frame, (1 - t) * dx, 0); translate(refs.shadow, (1 - t) * dx, 0)
+            translate(refs.frame, 0, (1 - t) * 18)
             state.pop = 0.98 + 0.02 * t
             applyScale()
         end)
@@ -615,8 +647,7 @@ function UI.show(on, pc)
         blockInput(pc, false)
         tween("win", 0.12, 1, 0, function(t)
             opacity(refs.frame, t); opacity(refs.shadow, t)
-            local dx = UI.cfg.side == "right" and 20 or -20
-            translate(refs.frame, (1 - t) * dx, 0); translate(refs.shadow, (1 - t) * dx, 0)
+            translate(refs.frame, 0, (1 - t) * 10)
         end, function() if not state.open and U.valid(widget) then widget:SetVisibility(1) end end)
     end
 end
@@ -742,6 +773,14 @@ function UI.render(m)
             end
             local sel = i == m.tab
             tintImg(n.icon, sel and C.accent or (n.hovered and C.text or C.muted))
+            setText(n.label, item.name, sel and C.text or (n.hovered and C.text or C.muted))
+            if item.group then
+                vis(n.cap, true)
+                setText(n.cap, string.upper(item.group), C.dim)
+            else
+                vis(n.cap, false)
+            end
+            setFont(n.label, 16, sel and "Bold" or "Regular")
             brush(n.bg, sel and C.accentSoft or (n.hovered and tint(C.white, 0.06) or C.none))
         else
             visBtn(n.btn, false)
@@ -749,9 +788,7 @@ function UI.render(m)
     end
 
     -- Titles. Hovering a dock icon previews its section name.
-    local hoverName
-    for i, n in ipairs(nav) do if n.hovered and m.nav[i] then hoverName = m.nav[i].name end end
-    setText(refs.section, string.upper(hoverName or m.section or ""), C.accent)
+    setText(refs.section, string.upper(m.section or ""), C.accent)
     setText(refs.title, m.title, C.text)
     setText(refs.crumb, m.crumb, C.muted)
     setText(refs.desc, m.desc or "", C.muted)
@@ -778,7 +815,7 @@ function UI.render(m)
                 visBtn(t.btn, true)
                 t.entry = true
                 setText(t.name, e.label or "", e.disabled and C.dim or C.text)
-                setFont(t.name, 11, e.selected and "Bold" or "Regular")
+                setFont(t.name, 13, e.selected and "Bold" or "Regular")
                 vis(t.fav, e.fav == true)
                 local key = e.iconKey or ""
                 if t.iconKey ~= key then
@@ -820,7 +857,7 @@ function UI.render(m)
             r.kind, r.idx = row.kind, row.idx
             vis(r.bar, true)
             vis(r.fav, row.fav == true)
-            setFont(r.label, 16, row.selected and "Bold" or "Regular")
+            setFont(r.label, 17, row.selected and "Bold" or "Regular")
             local lc = row.disabled and C.dim or (row.danger and C.bad or C.text)
             if row.kind == "info" then lc = C.muted end
             setText(r.label, row.label or "", lc)
@@ -886,7 +923,7 @@ function UI.toast(msg, good)
     setText(refs.toastText, msg, C.text)
     state.toastUntil = U.now() + 3.0
     state.toastShown = true
-    local tdx = UI.cfg.side == "right" and -24 or 24
+    local tdx = 24
     tween("toast", 0.18, 0, 1, function(t)
         opacity(refs.toast, t); translate(refs.toast, (1 - t) * tdx, 0)
     end)

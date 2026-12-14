@@ -216,6 +216,33 @@ function D.icon(cat, row)
     return nil
 end
 
+-- Icons for tiles load in the background: D.peekIcon never loads, it only
+-- queues; D.pumpIcons loads a few per frame. Scrolling never waits on disk.
+local iconQueue = {}
+
+function D.peekIcon(cat, row)
+    local k = cat.name .. ":" .. row
+    local ic = icons[k]
+    if ic == false then return nil, true end
+    if ic ~= nil and U.valid(ic) then return ic, true end
+    iconQueue[#iconQueue + 1] = { cat = cat, row = row }
+    return nil, false
+end
+
+-- Only the tiles on screen matter: each redraw replaces the queue.
+function D.clearIconQueue() iconQueue = {} end
+
+-- Loads up to n queued icons. Returns true if any arrived.
+function D.pumpIcons(n)
+    local got = false
+    for _ = 1, n do
+        local q = table.remove(iconQueue, 1)
+        if not q then break end
+        if D.icon(q.cat, q.row) then got = true end
+    end
+    return got
+end
+
 -- Flattened search across categories. Returns { { cat, row }, ... } (max `limit`).
 function D.search(cats, query, limit)
     local res = {}

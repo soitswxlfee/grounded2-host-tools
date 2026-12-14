@@ -11,7 +11,7 @@ local UI = require("ui")
 local P = require("cvar")
 local A = require("assets")
 
-local VERSION = "1.8.0"
+local VERSION = "2.0.0"
 
 ------------------------------------------------------------------------
 -- State
@@ -243,7 +243,7 @@ function Pages.player(name)
         end),
         H("Give"),
         host(page("Give items", Pages.items, { name })),
-        host(page("Give buffs", Pages.buffs, { name })),
+        host(page("Give effects", Pages.buffs, { name })),
     }
     if not p.isLocal then
         for _, it in ipairs({
@@ -267,7 +267,7 @@ end
 
 function Pages.me()
     local n = myName()
-    return { title = "Me", items = {
+    return { title = "My character", items = {
         H("Survival"),
         playerFlag(n, "God mode", "god"),
         playerFlag(n, "No hunger or thirst", "food"),
@@ -375,7 +375,7 @@ function Pages.party()
             return true, string.format("%s %d players", verb, n)
         end
     end
-    return { title = "Party", items = {
+    return { title = "Everyone in the game", items = {
         H("Everyone"),
         cheat("Teleport everyone to me", "TeleportPartyToMe"),
         act("Heal everyone", all(G.heal, "Healed")),
@@ -411,7 +411,7 @@ function Pages.spawn()
     local items = {
         H("Creatures"),
         num("How many", "spawnCount"),
-        page("Spawn a creature", Pages.creatures),
+        page("Creatures loaded nearby", Pages.creatures),
         cheat("Spawn a bird", "SpawnBird", true),
         H("Ride"),
         num("Mount tier", "tier"),
@@ -439,7 +439,7 @@ function Pages.spawn()
         cheat("Kill all spawned creatures", "KillAllSpawnedCreatures"),
         cheat("Remove half of all creatures", "DestroyCreaturesHalf"),
     }) do items[#items + 1] = it end
-    return { title = "Spawn", items = items }
+    return { title = "Creatures, mounts and raids", items = items }
 end
 
 function Pages.creatures()
@@ -593,7 +593,7 @@ function Pages.buffs(target)
             items[#items + 1] = page(cat.name, Pages.buffCat, { target, cat }, tostring(#cat.rows))
         end
     end
-    return { title = "Buffs", crumb = "Applying to " .. who .. ". Tip: search for smoothie, mutation or trinket.", items = items }
+    return { title = "Effects", crumb = "Applying to " .. who .. ". Smoothies, mutations, trinket effects and more: search for any of them.", items = items }
 end
 
 function Pages.buffTarget()
@@ -668,6 +668,8 @@ function Pages.quests()
         cheat("Complete my active quests", "CompleteActiveClientQuests", false),
         cheat("End all conversations", "EndAllConversations"),
         cheat("Reset conversations", "ResetConversations"),
+        H("Story"),
+        page("Story and world flags", Pages.globals, {}, nil),
         H("All quests"),
     }
     local n = 0
@@ -678,7 +680,7 @@ function Pages.quests()
         end
     end
     if n == 0 then items[#items + 1] = info("No quests match.") end
-    return { title = "Quests", items = items }
+    return { title = "Story and quests", items = items }
 end
 
 function Pages.quest(name)
@@ -723,7 +725,6 @@ function Pages.unlocks()
         cheat("Turn on omni-tool customisation", "ActiveVisualCustomizationOmnitool"),
         page("Perks by tier", Pages.perks),
         page("Player upgrades", Pages.upgrades),
-        page("Story and world flags", Pages.globals),
     } }
 end
 
@@ -844,7 +845,7 @@ end
 -- Build ------------------------------------------------------------------
 
 function Pages.build()
-    return { title = "Build", crumb = "Building switches the developers left in the game.", items = {
+    return { title = "Building", crumb = "Building switches the developers left in the game.", items = {
         H("Cheats"),
         cvarToggle("Build without resources", "Building.AllowBuildingWithoutAvailableRessources",
             "Place and finish blueprints with nothing in your pockets."),
@@ -1141,7 +1142,7 @@ end
 -- Dev ------------------------------------------------------------------
 
 function Pages.dev()
-    return { title = "Dev", crumb = "Developer tools left in the game. Some debug views may draw nothing in the retail build.", items = {
+    return { title = "Developer", crumb = "Developer tools left in the game. Some debug views may draw nothing in the retail build.", items = {
         H("Debug views"),
         toggle("Developer fly camera", function() return G.debugCameraOn() end, function(v) return G.setDebugCamera(v) end),
         meCheatToggle("Freeze everything but players", "playersOnly", "PlayersOnly", "PlayersOnly"),
@@ -1151,12 +1152,12 @@ function Pages.dev()
         cheat("Switch to third-person camera", "SetCameraDisplayModeThirdPerson"),
         cvarToggle("Show creature numbers", "UI.DebugDrawDebugCreatureNumbers", "A debug readout of how many creatures are loaded."),
         H("Hidden"),
-        page("Asset browser (every Blueprint)", Pages.assets),
-        page("Data tables (every table)", Pages.tables),
-        page("Dev worlds", Pages.devWorlds),
-        page("Dev assets", Pages.devAssets),
-        page("Hidden features", Pages.features),
-        page("Developer commands", Pages.devCommands),
+        page("Spawn anything in the game files", Pages.assets),
+        page("Browse the game's data tables", Pages.tables),
+        page("Travel to hidden levels", Pages.devWorlds),
+        page("Test and debug objects", Pages.devAssets),
+        page("Hidden feature switches", Pages.features),
+        page("Developer console commands", Pages.devCommands),
         H("Simulation"),
         liveChoice("Creature size variety", "creatureVar", "+/-%s", function(v) return P.set("Creature.Scale.RandomDeviation", v), "Size variety " .. v end,
             "Random size spread for newly spawned creatures. 0 means every creature of a kind is the same size."),
@@ -1206,6 +1207,12 @@ function Pages.settings()
             step = function(d)
                 S.set("theme", U.cycle(UI.THEMES, S.get("theme"), d))
                 UI.applyTheme(S.get("theme"))
+                UI.destroy(); UI.show(true, me())
+            end },
+        { kind = "number", label = "Background opacity", note = "How much of the game shows through behind the menu.",
+            get = function() return string.format("%d%%", math.floor((S.get("menuOpacity") or 0.94) * 100 + 0.5)) end,
+            step = function(d)
+                S.set("menuOpacity", U.cycle({ 0.6, 0.7, 0.8, 0.9, 0.94, 0.97, 1.0 }, S.get("menuOpacity") or 0.94, d))
                 UI.destroy(); UI.show(true, me())
             end },
         { kind = "number", label = "Menu size", get = function() return string.format("%d%%", math.floor(S.get("scale") * 100 + 0.5)) end,
@@ -1398,18 +1405,19 @@ function Pages.search()
     return { title = "Search everything", items = items }
 end
 
+-- Sidebar order and groups. `group` starts a new heading in the sidebar.
 TABS = {
+    { group = "You", name = "My character", icon = "me", page = Pages.me },
     { name = "Players", icon = "players", page = Pages.players },
-    { name = "Me", icon = "me", page = Pages.me },
-    { name = "Party", icon = "party", page = Pages.party },
-    { name = "Spawn", icon = "spawn", page = Pages.spawn },
-    { name = "Build", icon = "build", page = Pages.build },
-    { name = "Items", icon = "items", page = Pages.items, args = { "__me" } },
-    { name = "Buffs", icon = "buffs", page = Pages.buffs, args = { "__me" } },
+    { name = "Everyone", icon = "party", page = Pages.party },
+    { group = "Give", name = "Items", icon = "items", page = Pages.items, args = { "__me" } },
+    { name = "Effects", icon = "buffs", page = Pages.buffs, args = { "__me" } },
+    { group = "World", name = "Creatures", icon = "spawn", page = Pages.spawn },
+    { name = "Building", icon = "build", page = Pages.build },
     { name = "World", icon = "world", page = Pages.world },
-    { name = "Quests", icon = "quests", page = Pages.quests },
+    { group = "Progress", name = "Story", icon = "quests", page = Pages.quests },
     { name = "Unlocks", icon = "unlocks", page = Pages.unlocks },
-    { name = "Dev", icon = "dev", page = Pages.dev },
+    { group = "More", name = "Developer", icon = "dev", page = Pages.dev },
     { name = "Settings", icon = "settings", page = Pages.settings },
 }
 
@@ -1418,6 +1426,8 @@ TABS = {
 ------------------------------------------------------------------------
 
 UI.NAV = #TABS
+UI.NAV_GROUPS = 0
+for _, t in ipairs(TABS) do if t.group then UI.NAV_GROUPS = UI.NAV_GROUPS + 1 end end
 
 for _, p in ipairs({ Pages.items, Pages.itemCat, Pages.buffs, Pages.buffCat, Pages.buffTarget, Pages.quest,
     Pages.quests, Pages.assets, Pages.assetCat, Pages.tables, Pages.dataTable, Pages.globals, Pages.global,
@@ -1601,7 +1611,7 @@ local function render()
     end
 
     local navItems = {}
-    for i, t in ipairs(TABS) do navItems[i] = { name = t.name, icon = t.icon } end
+    for i, t in ipairs(TABS) do navItems[i] = { name = t.name, icon = t.icon, group = t.group } end
 
     local role = "OFFLINE"
     if me() then role = G.isHost() and "HOST" or "GUEST" end
@@ -1624,12 +1634,14 @@ local function render()
         view.gfirst, view.gtop = gfirst, top
         local tilesModel = {}
         local base = (gfirst - 1) * cols
+        D.clearIconQueue()
         for k = 1, cols * grows do
             local e = pg.grid[base + k]
             if not e then break end
+            local icon, known = D.peekIcon(e.cat, e.row)
             tilesModel[k] = {
                 label = e.label, fav = e.fav, selected = (n + base + k) == top.sel,
-                icon = D.icon(e.cat, e.row), iconKey = e.favKey,
+                icon = icon, iconKey = e.favKey .. (known and ":1" or ":0"),
             }
         end
         gridModel = { tiles = tilesModel, firstRow = gfirst, totalRows = totalRows }
@@ -1901,6 +1913,8 @@ gameLoop(16, function()
                 local i = view.first + e.clickRow - 1
                 if selectable(pg.items[i]) then top.sel = i; activateItem(pg.items[i]); changed = true end
             end
+            -- Load a few queued tile icons per frame; redraw when some arrive.
+            if D.pumpIcons(3) then changed = true end
             if changed then render() end
         end
         espTick = espTick + 1
