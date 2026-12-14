@@ -178,6 +178,23 @@ P.TWEAKS = {
       choices = { { "Game setting", nil }, { "Light", 0.4 }, { "Medium", 0.8 }, { "Strong", 1.2 } },
       note = "Counters the softness of upscaling." },
 
+    -- Hardware ray tracing. Only offered when the game started with ray
+    -- tracing support (r.RayTracing=1, which also means its RT shaders were
+    -- cooked). Turning RT on without them can crash, so it stays locked.
+    { id = "hwrt", group = "rt", kind = "switch", label = "Hardware ray traced lighting", requiresRT = true,
+      cvars = { ["r.RayTracing.Enable"] = 1, ["r.Lumen.HardwareRayTracing"] = 1 },
+      note = "Lumen global illumination traced on your RTX cores instead of in software: more accurate bounce light and fewer light leaks. Needs global illumination on in the game's settings." },
+    { id = "hwrtrefl", group = "rt", kind = "switch", label = "Ray traced reflections", requiresRT = true,
+      cvars = { ["r.RayTracing.Enable"] = 1, ["r.Lumen.HardwareRayTracing"] = 1, ["r.Lumen.Reflections.HardwareRayTracing"] = 1 },
+      note = "Reflections on water and shiny surfaces traced on the RTX cores." },
+    { id = "hwrtlight", group = "rt", kind = "choice", label = "Ray traced reflection lighting", requiresRT = true,
+      cvar = "r.Lumen.HardwareRayTracing.LightingMode",
+      choices = { { "Game setting", nil }, { "Hit lighting (best)", 2 } },
+      note = "Lights reflections properly instead of from the cached scene. Heavy: pair with frame generation." },
+    { id = "rtshadows", group = "rt", kind = "switch", label = "Ray traced shadows", requiresRT = true,
+      cvars = { ["r.RayTracing.Enable"] = 1, ["r.RayTracing.Shadows"] = 1 },
+      note = "Physically soft shadows that widen with distance. Heavy." },
+
     -- Frame pacing ----------------------------------------------------------
     { id = "fpscap", group = "pace", kind = "choice", label = "Frame cap",
       cvar = "t.MaxFPS",
@@ -191,6 +208,7 @@ P.GROUPS = {
     { id = "image", label = "Sharper image at the same FPS" },
     { id = "cpu", label = "Smoother frames (no visual change)" },
     { id = "beyond", label = "Beyond the game's max (costs FPS)" },
+    { id = "rt", label = "Hardware ray tracing (RTX)" },
     { id = "pace", label = "Frame pacing" },
 }
 
@@ -210,7 +228,22 @@ local function saved()
 end
 
 -- Does the running game have every variable this tweak needs?
+-- Did the game start with ray tracing support? r.RayTracing is read-only
+-- after startup, so this can't be switched on from here.
+function P.rtSupported()
+    local v = P.get("r.RayTracing")
+    return v ~= nil and tonumber(v) ~= nil and tonumber(v) > 0
+end
+
+function P.rtStatus()
+    local v = P.get("r.RayTracing")
+    if v == nil then return "Unknown" end
+    if P.rtSupported() then return "Supported in this build" end
+    return "Not built into this game (r.RayTracing=" .. v .. ")"
+end
+
 function P.available(t)
+    if t.requiresRT and not P.rtSupported() then return false end
     if t.kind == "choice" then
         for _, name in ipairs(t.cvarList or { t.cvar }) do
             if P.get(name) == nil then return false end

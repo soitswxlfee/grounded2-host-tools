@@ -11,7 +11,7 @@ local UI = require("ui")
 local P = require("perf")
 local A = require("assets")
 
-local VERSION = "1.6.0"
+local VERSION = "1.6.1"
 
 ------------------------------------------------------------------------
 -- State
@@ -1183,6 +1183,7 @@ function Pages.perf()
         H("Now"),
         info("Frame rate", fps and string.format("%d FPS", math.floor(fps + 0.5)) or "measuring"),
         info("DLSS Frame Generation", P.frameGenStatus()),
+        info("Hardware ray tracing", P.rtStatus()),
         act("Turn on everything recommended", function() return P.applyRecommended() end, { verb = "APPLY",
             note = "Frame pacing and smoothness tweaks that don't change how the game looks." }),
         act("Ultra+ graphics", function() return P.applyUltraPlus() end, { verb = "APPLY",
@@ -1207,8 +1208,9 @@ function Pages.perf()
                 it.note = t.note
                 if not ok then
                     it.disabled = true
-                    it.reason = "This game version doesn't have that setting"
-                    it.label = it.label .. " (not in this build)"
+                    it.reason = t.requiresRT and "The game didn't start with ray tracing support, so its RT shaders aren't loaded. Turning it on anyway could crash the game."
+                        or "This game version doesn't have that setting"
+                    it.label = it.label .. (t.requiresRT and " (no RT in this build)" or " (not in this build)")
                 end
                 items[#items + 1] = it
             end
