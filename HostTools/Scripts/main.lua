@@ -11,7 +11,7 @@ local UI = require("ui")
 local P = require("perf")
 local A = require("assets")
 
-local VERSION = "1.6.1"
+local VERSION = "1.6.2"
 
 ------------------------------------------------------------------------
 -- State
@@ -1187,7 +1187,7 @@ function Pages.perf()
         act("Turn on everything recommended", function() return P.applyRecommended() end, { verb = "APPLY",
             note = "Frame pacing and smoothness tweaks that don't change how the game looks." }),
         act("Ultra+ graphics", function() return P.applyUltraPlus() end, { verb = "APPLY",
-            note = "Pushes view distance, grass, shadows, detail, lighting and fog past the game's own maximum. Costs FPS: pair it with frame generation." }),
+            note = "Pushes view distance, grass, shadows, detail, lighting and fog past the game's own maximum and turns depth of field off. Costs FPS: pair it with frame generation." }),
         act("Put the game's own settings back", function() return P.restoreAll() end, { verb = "RESTORE" }),
         { kind = "toggle", label = "Apply my tweaks every time the game loads", get = function() return S.get("perfAuto") ~= false end,
             set = function(v) S.set("perfAuto", v); return true, v and "Tweaks will apply on load" or "Tweaks won't apply on load" end },

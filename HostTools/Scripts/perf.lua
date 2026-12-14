@@ -174,6 +174,9 @@ P.TWEAKS = {
     { id = "contact", group = "beyond", kind = "choice", label = "Contact shadows", cvar = "r.ContactShadows",
       choices = { { "Game setting", nil }, { "On", 1 } },
       note = "Small shadows where things touch the ground." },
+    { id = "dof", group = "beyond", kind = "choice", label = "Depth of field", cvar = "r.DepthOfFieldQuality",
+      choices = { { "Game setting", nil }, { "Off", 0 } },
+      note = "Turns off the background blur everywhere, including scenes where the game's own setting doesn't reach." },
     { id = "sharpen", group = "beyond", kind = "choice", label = "Sharpening", cvar = "r.Tonemapper.Sharpen",
       choices = { { "Game setting", nil }, { "Light", 0.4 }, { "Medium", 0.8 }, { "Strong", 1.2 } },
       note = "Counters the softness of upscaling." },
@@ -329,7 +332,7 @@ end
 -- with frame generation on.
 P.ULTRA_PLUS = { viewdist = 2, foliagedist = 2, grass = 1.25, meshdetail = 0.5, creaturedetail = -1,
     nanite = 0.75, landscape = 2, shadowres = -1, shadowdist = 1.5, lights = 2, giquality = 12, fog = 6,
-    sky = 32, aniso = 16, contact = 1, sharpen = 0.4, reflections = 1 }
+    sky = 32, aniso = 16, contact = 1, sharpen = 0.4, reflections = 1, dof = 0 }
 
 function P.applyUltraPlus()
     local p = saved()
