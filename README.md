@@ -87,7 +87,12 @@ While the menu is open, the game gets none of your input and you can't be hurt. 
 
 A separate UE4SS mod in `HivemindGraphics/`, loaded on its own with its own settings file. Its panel docks on the right. Only one of the two menus is open at a time.
 
-Sections: Overview (live FPS, frame generation and ray tracing status, one-click Ultra+, smoothness tweaks, restore), Upscaling, Ultra+, Ray tracing, Smoothness, Pacing and Settings.
+Sections: Overview (live FPS, frame generation and ray tracing status, situation, overlay, one-click Ultra+, smoothness tweaks, restore), Upscaling, Ultra+, Look, Camera, Ray tracing, Smoothness, Pacing, Profiles and Settings.
+
+- *Look:* 7 colour presets (Natural, Vivid, Golden hour, Cool morning, Cinematic, Clean, Noir) and fine-tuning for saturation, contrast, warmth, brightness, vignette, film grain, chromatic aberration and bloom, through a post-process volume layered on top of the game's own.
+- *Camera:* field of view past the game's slider (70 to 130), an unlimited photo mode camera (no tether, faster, longer orbit), hide the HUD and set or freeze the time of day for shots.
+- *Profiles:* save your settings for Exploring, Raid and Underwater; with automatic switching on, the matching profile is applied when you dive in or a raid starts.
+- *Performance overlay:* FPS, frame time, worst frame and a 10 second frame-time graph in the top left while the menu is closed; red bars are stutters.
   - *Frame generation:* DLSS Frame Generation and FSR Frame Generation. The game ships both but its settings menu hides them.
   - *Sharper image:* switch DLSS to the transformer model (the game ships DLSS 310), so you can drop a quality step and keep the same image.
   - *Smoother frames:* animation on all cores, fewer clean-up hitches, a bigger texture pool, grass built in the background, lighter quest-marker scanning.

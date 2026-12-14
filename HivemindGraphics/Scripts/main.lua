@@ -9,14 +9,16 @@ local U = require("util")
 local S = require("store")
 local UI = require("ui")
 local P = require("tweaks")
+local X = require("extras")
+local O = require("overlay")
 
-local VERSION = "1.0.0"
+local VERSION = "1.1.0"
 
 UI.configure({
     prefix = "HivemindGfx", side = "right", wordmark = "graphics_wordmark.png", name = "HIVEMIND GRAPHICS",
     hints = "F8 Close   Q/E Section   Enter Run   Left/Right Change   Bksp Back",
 })
-UI.NAV = 7
+UI.NAV = 10
 
 ------------------------------------------------------------------------
 -- First run: bring over tweaks saved by HIVEMIND before the split.
@@ -50,6 +52,7 @@ local view = { first = 1, top = nil }
 local releaseAt = {}
 local lastPC = nil
 local applyAt = {}
+local fovTick = 0
 local LISTS = { scale = { 0.8, 0.9, 1.0, 1.1, 1.2, 1.35, 1.5 } }
 
 local function me() return P.localPC() end
@@ -122,6 +125,10 @@ function Pages.overview()
             "Real rendered frames. Generated frames from frame generation aren't counted."),
         info("DLSS Frame Generation", P.frameGenStatus()),
         info("Hardware ray tracing", P.rtStatus()),
+        info("Situation", X.situationLabel(X.situation()), "Used by automatic profiles."),
+        { kind = "toggle", label = "Performance overlay", get = function() return S.get("overlay") == true end,
+            set = function(v) S.set("overlay", v); if not v then O.hide() end; return true, v and "Overlay on" or "Overlay off" end,
+            note = "FPS, frame time and a 10 second frame-time graph in the top left while the menu is closed." },
         H("One click"),
         act("Ultra+ graphics", function() return P.applyUltraPlus() end, { verb = "APPLY",
             note = "Pushes view distance, grass, shadows, detail, lighting and fog past the game's own maximum and turns depth of field off. Costs FPS: pair it with frame generation." }),
@@ -177,8 +184,83 @@ function Pages.pacing()
     return { title = "Frame pacing", items = items }
 end
 
+-- Look ------------------------------------------------------------------
+
+function Pages.look()
+    local items = { H("Presets") }
+    for _, preset in ipairs(X.LOOK_PRESETS) do
+        items[#items + 1] = act(preset[1], function() return X.applyLookPreset(preset) end, { verb = "APPLY",
+            note = "Sets every look value below at once. Fine-tune afterwards." })
+    end
+    items[#items + 1] = H("Fine-tune")
+    for _, item in ipairs(X.LOOK) do
+        items[#items + 1] = { kind = "number", label = item.label, note = item.note,
+            get = function()
+                local v = X.lookValue(item)
+                return item.fmt(v) .. (X.lookIsSet(item) and "" or "  (game)")
+            end,
+            step = function(d) local ok, msg = X.stepLook(item, d); if not ok then toast(false, msg) end end }
+    end
+    items[#items + 1] = act("Back to the game's own look", function() return X.resetLook() end, { verb = "RESET", danger = true })
+    return { title = "Look", items = items,
+        crumb = "Colour grading on top of the game's own post-processing. Applies everywhere, saved with your settings." }
+end
+
+-- Camera -----------------------------------------------------------------
+
+function Pages.camera()
+    local cur = X.currentFov()
+    return { title = "Camera", items = {
+        H("Field of view"),
+        info("Current field of view", cur and string.format("%.0f", cur) or "unknown"),
+        { kind = "number", label = "Field of view", note = "Uses the game's own FOV setting but goes past its slider. 100 to 110 suits most players on a 16:9 screen.",
+            get = function() local f = S.get("fov"); return f and tostring(f) or "Game slider" end,
+            step = function(d) local ok, msg = X.stepFov(d); if ok == false then toast(false, msg) end end },
+        act("Back to the game's slider", function() return X.resetFov() end, { verb = "RESET" }),
+        H("Photo mode"),
+        { kind = "toggle", label = "Unlimited photo mode camera", get = function() return S.get("photoUnlimited") == true end,
+            set = function(v) S.set("photoUnlimited", v); return true, v and "Photo mode camera unlimited" or "Photo mode camera limits back" end,
+            note = "Removes the free camera's tether distance, raises its top speed, and lets the orbit camera pull far back." },
+        act("Hide or show the game's HUD", function() local ok, m = X.cheat("ToggleHUD"); return ok, m or "HUD toggled" end,
+            { note = "For clean screenshots. Host only." }),
+        { kind = "number", label = "Time of day for shots", get = function() return string.format("%d:00", S.get("shotHour") or 12) end,
+            step = function(d) S.set("shotHour", ((S.get("shotHour") or 12) + d) % 24) end },
+        act("Set that time", function() local ok, m = X.cheat("SetTime", S.get("shotHour") or 12, false); return ok, m or "Time set" end,
+            { note = "Host only. The day carries on from that hour." }),
+        act("Set and freeze that time", function() local ok, m = X.cheat("SetTime", S.get("shotHour") or 12, true); return ok, m or "Time frozen" end,
+            { note = "Host only. Run 'Set that time' to let the clock run again." }),
+    } }
+end
+
+-- Profiles ---------------------------------------------------------------
+
+function Pages.profiles()
+    local now = X.situation()
+    local items = {
+        info("Right now", X.situationLabel(now)),
+        { kind = "toggle", label = "Switch profiles automatically", get = function() return S.get("autoProfiles") == true end,
+            set = function(v) S.set("autoProfiles", v); return true, v and "Profiles switch automatically" or "Automatic switching off" end,
+            note = "When the situation changes, the matching saved profile is applied. Situations without a profile keep what you have." },
+    }
+    for _, sit in ipairs(X.SITUATIONS) do
+        items[#items + 1] = H(sit.label .. (X.hasProfile(sit.id) and "" or "  (nothing saved)"))
+        items[#items + 1] = act("Save current settings as " .. sit.label, function() return X.saveProfile(sit.id) end,
+            { verb = "SAVE", note = sit.note .. " Saves every tweak and the look as they are now." })
+        if X.hasProfile(sit.id) then
+            items[#items + 1] = act("Load " .. sit.label, function() return X.loadProfile(sit.id) end, { verb = "LOAD" })
+            items[#items + 1] = act("Delete " .. sit.label, function() return X.deleteProfile(sit.id) end, { verb = "DELETE", danger = true })
+        end
+    end
+    return { title = "Profiles", items = items,
+        crumb = "Different settings for exploring, raids and underwater. Set things up for one situation, save it, repeat." }
+end
+
 function Pages.settings()
     return { title = "Settings", items = {
+        H("Performance overlay"),
+        { kind = "toggle", label = "Show FPS and frame-time graph", get = function() return S.get("overlay") == true end,
+            set = function(v) S.set("overlay", v); if not v then O.hide() end; return true, v and "Overlay on" or "Overlay off" end,
+            note = "A small card in the top left while the menu is closed. Red bars are stutters." },
         H("Appearance"),
         { kind = "number", label = "Accent colour", get = function() return S.get("theme") end,
             step = function(d)
@@ -201,9 +283,12 @@ local TABS = {
     { name = "Overview", icon = "perf", page = Pages.overview },
     { name = "Upscaling", icon = "fg", page = Pages.upscaling },
     { name = "Ultra+", icon = "ultra", page = Pages.ultra },
+    { name = "Look", icon = "look", page = Pages.look },
+    { name = "Camera", icon = "camera", page = Pages.camera },
     { name = "Ray tracing", icon = "rt", page = Pages.rt },
     { name = "Smoothness", icon = "smooth", page = Pages.smooth },
     { name = "Pacing", icon = "pace", page = Pages.pacing },
+    { name = "Profiles", icon = "profiles", page = Pages.profiles },
     { name = "Settings", icon = "settings", page = Pages.settings },
 }
 
@@ -458,6 +543,8 @@ end)
 
 local function onMapChange()
     UI.destroy()
+    O.destroy()
+    X.onMapChange()
     open = false
     stack = {}
     releaseAt = {}
@@ -474,6 +561,8 @@ gameLoop(250, function()
     end
     if #applyAt > 0 and U.now() >= applyAt[1] then
         table.remove(applyAt, 1)
+        pcall(X.applyLook)
+        pcall(X.applyFov)
         local ok, n = pcall(P.applySaved)
         if ok and n > 0 and #applyAt == 0 then U.log("applied %d graphics tweaks", n) end
     end
@@ -482,6 +571,13 @@ gameLoop(250, function()
         if pc then UI.releaseInput(pc) end
     end
     pcall(P.sampleFps)
+    pcall(O.push, P.lastDt)
+    pcall(O.update, P.fps(), open)
+    pcall(X.applyPhoto)
+    local okS, sit, switched = pcall(X.autoSwitch)
+    if okS and switched then toast(true, "Profile: " .. X.situationLabel(sit)); invalidate() end
+    fovTick = fovTick + 1
+    if fovTick % 4 == 0 then pcall(X.applyFov) end
     if open and U.getShared("HivemindActiveMenu") == "main" then setOpen(false) end
     if open then
         UI.keepFocus(pc)
@@ -496,7 +592,7 @@ U.game(function()
     local n = 0
     for _, w in ipairs(FindAllOf("UserWidget") or {}) do
         local ok, name = pcall(function() return U.str(w:GetFName()) end)
-        if ok and name:find("^HivemindGfx") then
+        if ok and name:find("^HivemindGfx") then -- menu and overlay
             pcall(function() w:RemoveFromParent() end)
             n = n + 1
         end

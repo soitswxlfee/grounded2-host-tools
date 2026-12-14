@@ -257,6 +257,33 @@ def i_pace(d, s):
     d.line([(s * 0.5, s * 0.5), (s * 0.66, s * 0.6)], fill=W, width=w)
 
 
+def i_look(d, s):
+    # Palette: a round board with three paint dots.
+    d.ellipse([s * 0.12, s * 0.16, s * 0.88, s * 0.84], fill=W)
+    for (x, y) in ((0.34, 0.38), (0.54, 0.30), (0.70, 0.46)):
+        d.ellipse([s * (x - 0.07), s * (y - 0.07), s * (x + 0.07), s * (y + 0.07)], fill=(0, 0, 0, 0))
+    d.ellipse([s * 0.30, s * 0.56, s * 0.48, s * 0.74], fill=(0, 0, 0, 0))
+
+
+def i_camera(d, s):
+    # Camera body, lens and viewfinder bump.
+    d.rounded_rectangle([s * 0.12, s * 0.30, s * 0.88, s * 0.80], radius=s * 0.08, fill=W)
+    d.rectangle([s * 0.36, s * 0.20, s * 0.60, s * 0.32], fill=W)
+    d.ellipse([s * 0.34, s * 0.38, s * 0.66, s * 0.70], fill=(0, 0, 0, 0))
+    d.ellipse([s * 0.42, s * 0.46, s * 0.58, s * 0.62], fill=W)
+
+
+def i_profiles(d, s):
+    # Stacked layers.
+    w = int(s * 0.07)
+    for k, y in enumerate((0.30, 0.50, 0.70)):
+        pts = [(s * 0.5, s * (y - 0.14)), (s * 0.86, s * y), (s * 0.5, s * (y + 0.14)), (s * 0.14, s * y)]
+        if k == 0:
+            d.polygon(pts, fill=W)
+        else:
+            d.line([pts[3], pts[2], pts[1]], fill=W, width=w, joint="curve")
+
+
 def i_dot(d, s):
     d.ellipse([s * 0.3, s * 0.3, s * 0.7, s * 0.7], fill=W)
 
@@ -286,7 +313,8 @@ def main():
     soft_glow().save(os.path.join(gout, "glow.png"))
     wordmark(sub="G R A P H I C S   \u2022   G R O U N D E D  2").save(os.path.join(gout, "graphics_wordmark.png"))
     for name, fn in {"perf": i_perf, "settings": i_settings, "dot": i_dot, "fg": i_fg, "ultra": i_ultra,
-                     "rt": i_rt, "smooth": i_smooth, "pace": i_pace}.items():
+                     "rt": i_rt, "smooth": i_smooth, "pace": i_pace, "look": i_look, "camera": i_camera,
+                     "profiles": i_profiles}.items():
         icon(fn).save(os.path.join(gout, f"icon_{name}.png"))
     # Preview sheet for the repo README.
     sheet = Image.new("RGBA", (900, 260), (20, 23, 28, 255))

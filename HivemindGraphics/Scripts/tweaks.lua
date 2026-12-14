@@ -240,6 +240,21 @@ function P.applySaved()
     return n
 end
 
+-- Applies a full set of tweak values (a saved profile): anything not in the
+-- set goes back to the game's own value.
+function P.applyValues(values)
+    local copy = {}
+    for _, t in ipairs(P.TWEAKS) do
+        if P.available(t) then
+            local v = values[t.id]
+            if t.kind == "switch" then applySwitch(t, v == true) else applyChoice(t, v) end
+            if v ~= nil then copy[t.id] = v end
+        end
+    end
+    S.data.perf = copy
+    S.save()
+end
+
 function P.applyRecommended()
     local p = saved()
     for id, v in pairs(P.RECOMMENDED) do
@@ -292,6 +307,7 @@ function P.sampleFps()
     local ok2, dil = pcall(function() return gs:GetGlobalTimeDilation(pc) end)
     if not ok or not dt or dt <= 0 then return end
     if ok2 and dil and dil > 0 then dt = dt / dil end
+    P.lastDt = dt
     local f = 1.0 / dt
     fpsAvg = fpsAvg and (fpsAvg * 0.8 + f * 0.2) or f
 end

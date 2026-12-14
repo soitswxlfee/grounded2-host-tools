@@ -14,11 +14,16 @@ local function ksl()
     return KSL
 end
 
+-- Cached for half a second: FindAllOf walks every controller object.
+local pcCache, pcAt = nil, -100
 local function localPC()
+    local now = U.now()
+    if now - pcAt < 0.5 and (pcCache == nil or U.valid(pcCache)) then return pcCache end
+    pcCache, pcAt = nil, now
     for _, pc in ipairs(FindAllOf("PlayerController") or {}) do
-        if U.valid(pc) and pc:IsLocalController() then return pc end
+        if U.valid(pc) and pc:IsLocalController() then pcCache = pc; break end
     end
-    return nil
+    return pcCache
 end
 P.localPC = localPC
 
