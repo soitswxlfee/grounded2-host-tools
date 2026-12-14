@@ -11,7 +11,7 @@ local UI = require("ui")
 local P = require("perf")
 local A = require("assets")
 
-local VERSION = "1.5.0"
+local VERSION = "1.5.1"
 
 ------------------------------------------------------------------------
 -- State
@@ -77,7 +77,10 @@ local perfApplyAt = {}      -- times to (re)apply saved performance tweaks
 
 local function toast(ok, msg) UI.toast(tostring(msg or ""), ok ~= false) end
 
+local invalidate -- set below
+
 local function run(fn)
+    if invalidate then invalidate() end
     local ok, a, b = pcall(fn)
     if not ok then
         local msg = tostring(a):gsub("^.-:%d+: ", "")
@@ -1443,13 +1446,26 @@ end
 
 local function selectable(it) return it ~= nil and it.kind ~= "heading" end
 
+-- Pages are rebuilt at most a few times a second, or straight after the
+-- player changes something (pageGen bumps). Rebuilding on every redraw made
+-- the menu lag: pages query the game for every switch they show.
+local pageGen = 0
+invalidate = function() pageGen = pageGen + 1 end
+
 local function current()
     local top = stack[#stack]
     if not top then return nil, nil end
-    local ok, pg = pcall(top.page, table.unpack(top.args or {}))
-    if not ok then
-        U.log("page error: %s", tostring(pg))
-        pg = { title = "Something went wrong", items = { info(tostring(pg)) } }
+    local pg
+    if top.pg and top.pgGen == pageGen and top.pgQuery == top.query and U.now() - top.pgAt < 0.5 then
+        pg = top.pg
+    else
+        local ok, built = pcall(top.page, table.unpack(top.args or {}))
+        if not ok then
+            U.log("page error: %s", tostring(built))
+            built = { title = "Something went wrong", items = { info(tostring(built)) } }
+        end
+        pg = built
+        top.pg, top.pgGen, top.pgQuery, top.pgAt = pg, pageGen, top.query, U.now()
     end
     local n = #pg.items
     top.sel = U.clamp(top.sel or 1, 1, math.max(1, n))
@@ -1492,6 +1508,7 @@ local function move(d)
 end
 
 local function activateItem(it)
+    invalidate()
     if not it or it.kind == "heading" or it.kind == "info" then return end
     if it.disabled then toast(false, it.reason or "Only the host can do that"); return end
     local top = stack[#stack]
@@ -1514,6 +1531,7 @@ local function activate()
 end
 
 local function change(d)
+    invalidate()
     local top, pg = current()
     if not top then return end
     local it = pg.items[top.sel]
@@ -1526,6 +1544,7 @@ local function change(d)
 end
 
 local function back()
+    invalidate()
     if #stack > 1 then stack[#stack] = nil end
 end
 
@@ -1558,7 +1577,7 @@ local function render()
         rows[#rows + 1] = {
             kind = it.kind, label = it.label, value = value, verb = it.verb,
             on = it.kind == "toggle" and it.get() == true,
-            selected = i == top.sel, disabled = it.disabled, danger = it.danger,
+            selected = i == top.sel, disabled = it.disabled, danger = it.danger, idx = i,
             fav = it.fav, typing = it.kind == "search" and top.typing,
         }
     end

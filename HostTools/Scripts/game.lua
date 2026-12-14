@@ -18,18 +18,29 @@ local function statics() return StaticFindObject("/Script/Maine.Default__Surviva
 -- Players
 ------------------------------------------------------------------------
 
+-- Cached for half a second: FindAllOf walks every object of the class, and
+-- menu pages ask for the controller and the host check once per row.
+local pcCache = { pc = nil, at = -100, host = false, hostAt = -100 }
+
 function G.localPC()
+    local now = U.now()
+    if now - pcCache.at < 0.5 and (pcCache.pc == nil or U.valid(pcCache.pc)) then return pcCache.pc end
+    pcCache.pc, pcCache.at = nil, now
     for _, pc in ipairs(FindAllOf("SurvivalPlayerController") or {}) do
-        if U.valid(pc) and pc:IsLocalController() then return pc end
+        if U.valid(pc) and pc:IsLocalController() then pcCache.pc = pc; break end
     end
-    return nil
+    return pcCache.pc
 end
 
 function G.isHost()
+    local now = U.now()
+    if now - pcCache.hostAt < 0.5 then return pcCache.host end
+    pcCache.hostAt = now
     local pc = G.localPC()
-    if not pc then return false end
-    local ok, auth = pcall(function() return pc:HasAuthority() end)
-    return ok and auth == true
+    local ok, auth = false, false
+    if pc then ok, auth = pcall(function() return pc:HasAuthority() end) end
+    pcCache.host = ok and auth == true
+    return pcCache.host
 end
 
 function G.playerName(pc)

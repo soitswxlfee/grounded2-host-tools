@@ -136,17 +136,39 @@ local function text(name, size, weight, color)
     return tb
 end
 
+-- Every call into Unreal costs time, so each setter remembers what it last
+-- wrote to a widget and skips the call when nothing changed.
+local last = setmetatable({}, { __mode = "k" })
+local function ck(c) return c and string.format("%.3f,%.3f,%.3f,%.3f", c.R, c.G, c.B, c.A) or "" end
+local function changed(w, field, value)
+    local l = last[w]
+    if not l then l = {}; last[w] = l end
+    if l[field] == value then return false end
+    l[field] = value
+    return true
+end
+
 local function setText(tb, s, color)
-    if not U.valid(tb) then return end
-    tb:SetText(FText((s and s ~= "") and s or " "))
-    if color then tb:SetColorAndOpacity(slate(color)) end
+    if tb == nil then return end
+    s = (s and s ~= "") and s or " "
+    if changed(tb, "text", s) then pcall(function() tb:SetText(FText(s)) end) end
+    if color and changed(tb, "color", ck(color)) then pcall(function() tb:SetColorAndOpacity(slate(color)) end) end
 end
 
 local function setFont(tb, size, weight)
+    if not changed(tb, "font", size .. weight) then return end
     pcall(function()
         tb.Font.Size = size
         tb.Font.TypefaceFontName = FName(weight)
     end)
+end
+
+local function brush(bd, color)
+    if bd ~= nil and changed(bd, "brush", ck(color)) then pcall(function() bd:SetBrushColor(color) end) end
+end
+
+local function tintImg(img, color)
+    if img ~= nil and changed(img, "tint", ck(color)) then pcall(function() img:SetColorAndOpacity(color) end) end
 end
 
 local function sized(name, w, h, child)
@@ -210,8 +232,11 @@ local function fill(slot, weight) pcall(function() slot:SetSize({ SizeRule = 1, 
 local function vcenter(slot) pcall(function() slot:SetVerticalAlignment(2) end) end
 local function hcenter(slot) pcall(function() slot:SetHorizontalAlignment(2) end) end
 
-local function vis(w, on) if U.valid(w) then w:SetVisibility(on and 3 or 1) end end
-local function visBtn(w, on) if U.valid(w) then w:SetVisibility(on and 0 or 1) end end
+local function vis(w, on) if w ~= nil and changed(w, "vis", on and 3 or 1) then pcall(function() w:SetVisibility(on and 3 or 1) end) end end
+local function visBtn(w, on) if w ~= nil and changed(w, "vis", on and 0 or 1) then pcall(function() w:SetVisibility(on and 0 or 1) end) end end
+local function padC(slot, l, t, r, b)
+    if slot ~= nil and changed(slot, "pad", l .. "," .. t .. "," .. r .. "," .. b) then pad(slot, l, t, r, b) end
+end
 local function opacity(w, a) if U.valid(w) then w:SetRenderOpacity(a) end end
 local function translate(w, x, y) if U.valid(w) then w:SetRenderTranslation({ X = x, Y = y }) end end
 
@@ -573,11 +598,11 @@ end
 local function applyRow(r)
     if r.kind == "heading" then return end
     local hoverCol = U.lerpColor(tint(C.rowHover, 0), C.rowHover, r.hoverT)
-    r.tile:SetBrushColor(U.lerpColor(hoverCol, C.accentSoft, r.selT))
+    brush(r.tile, U.lerpColor(hoverCol, C.accentSoft, r.selT))
     opacity(r.bar, r.selT)
     if U.valid(r.bar) then r.bar:SetRenderScale({ X = 1, Y = 0.4 + 0.6 * r.selT }) end
     if r.kind == "toggle" then
-        r.track:SetBrushColor(U.lerpColor(C.track, C.accent, r.onT))
+        brush(r.track, U.lerpColor(C.track, C.accent, r.onT))
         translate(r.knob, 14 * r.onT, 0)
     end
 end
@@ -595,10 +620,10 @@ local wheel = { offset = 0, set = 0 }
 local function syncScrollBox(first, total)
     if not U.valid(refs.scrollBox) then return end
     local visible = math.min(UI.ROWS, total)
-    pcall(function()
-        refs.spaceTop:SetHeightOverride(math.max(0, first - 1) * RH)
-        refs.spaceBot:SetHeightOverride(math.max(0, total - (first - 1) - visible) * RH)
-    end)
+    local topH = math.max(0, first - 1) * RH
+    local botH = math.max(0, total - (first - 1) - visible) * RH
+    if changed(refs.spaceTop, "h", topH) then pcall(function() refs.spaceTop:SetHeightOverride(topH) end) end
+    if changed(refs.spaceBot, "h", botH) then pcall(function() refs.spaceBot:SetHeightOverride(botH) end) end
     local want = math.max(0, first - 1) * RH
     if math.abs(want - wheel.offset) > RH * 0.5 then
         pcall(function() refs.scrollBox:SetScrollOffset(want) end)
@@ -612,6 +637,7 @@ local function setScroll(first, visible, total)
     vis(refs.scroll, true)
     local before = first - 1
     local after = math.max(0, total - (first - 1) - visible)
+    if not changed(refs.scroll, "weights", before .. "/" .. visible .. "/" .. after) then return end
     fill(refs.sbTopSlot, math.max(0.0001, before))
     fill(refs.sbThumbSlot, math.max(1, visible))
     fill(refs.sbBotSlot, math.max(0.0001, after))
@@ -630,8 +656,8 @@ function UI.render(m)
 
     -- Role pill.
     local rc = m.role == "HOST" and C.good or (m.role == "GUEST" and C.accent or C.muted)
-    refs.pill:SetBrushColor(tint(rc, 0.16))
-    pcall(function() refs.pillDot:SetColorAndOpacity(rc) end)
+    brush(refs.pill, tint(rc, 0.16))
+    tintImg(refs.pillDot, rc)
     setText(refs.pillText, m.role, rc)
     setText(refs.version, m.version, C.dim)
 
@@ -645,8 +671,8 @@ function UI.render(m)
                 setIcon(n.icon, "icon_" .. item.icon .. ".png")
             end
             local sel = i == m.tab
-            pcall(function() n.icon:SetColorAndOpacity(sel and C.accent or (n.hovered and C.text or C.muted)) end)
-            n.bg:SetBrushColor(sel and C.accentSoft or (n.hovered and tint(C.white, 0.06) or C.none))
+            tintImg(n.icon, sel and C.accent or (n.hovered and C.text or C.muted))
+            brush(n.bg, sel and C.accentSoft or (n.hovered and tint(C.white, 0.06) or C.none))
         else
             visBtn(n.btn, false)
         end
@@ -677,23 +703,23 @@ function UI.render(m)
             r.kind = nil
         elseif row.kind == "heading" then
             visBtn(r.btn, true)
-            r.kind = "heading"
-            r.tile:SetBrushColor(C.none)
+            r.kind, r.idx = "heading", row.idx
+            brush(r.tile, C.none)
             vis(r.bar, false); vis(r.trackS, false); vis(r.val, false); vis(r.fav, false)
-            pad(r.ls, 0, 8, 0, 0)
+            padC(r.ls, 0, 8, 0, 0)
             setFont(r.label, 12, "Bold")
             setText(r.label, string.upper(row.label or ""), C.dim)
         else
             visBtn(r.btn, true)
-            local wasKind = r.kind
-            r.kind = row.kind
+            local wasKind, wasIdx = r.kind, r.idx
+            r.kind, r.idx = row.kind, row.idx
             vis(r.bar, true)
             vis(r.fav, row.fav == true)
             setFont(r.label, 16, row.selected and "Bold" or "Regular")
             local lc = row.disabled and C.dim or (row.danger and C.bad or C.text)
             if row.kind == "info" then lc = C.muted end
             setText(r.label, row.label or "", lc)
-            pad(r.ls, (row.kind == "toggle" or row.fav) and 8 or 10, 0, 0, 0)
+            padC(r.ls, (row.kind == "toggle" or row.fav) and 8 or 10, 0, 0, 0)
             vis(r.trackS, row.kind == "toggle")
 
             -- Right-hand value.
@@ -725,7 +751,7 @@ function UI.render(m)
             if row.disabled then vc, vb = C.dim, C.none end
             if v and v ~= "" then
                 vis(r.val, true)
-                r.val:SetBrushColor(vb)
+                brush(r.val, vb)
                 setText(r.valText, v, vc)
             else
                 vis(r.val, false)
@@ -734,7 +760,7 @@ function UI.render(m)
             local selTarget = row.selected and 1 or 0
             local onTarget = row.on and 1 or 0
             local hoverTarget = r.hovered and 1 or 0
-            if pageChanged or wasKind ~= row.kind then
+            if pageChanged or wasKind ~= row.kind or wasIdx ~= row.idx then
                 tweens["row" .. i .. "selT"], tweens["row" .. i .. "onT"] = nil, nil
                 r.selT, r.onT, r.hoverT = selTarget, onTarget, hoverTarget
                 applyRow(r)
@@ -803,6 +829,17 @@ function UI.step()
         end
     end
 
+    -- Hover polling is two calls per button: only do it when the mouse moved,
+    -- or while a button is being pressed (so clicks still register).
+    local lib = StaticFindObject("/Script/UMG.Default__WidgetLayoutLibrary")
+    local okM, mp = pcall(function() return lib:GetMousePositionOnViewport(worldCtx) end)
+    local mkey = (okM and mp and mp.X) and string.format("%.0f,%.0f", mp.X, mp.Y) or "?"
+    local anyPressed = false
+    for _, n in ipairs(nav) do if n.pressed then anyPressed = true end end
+    for _, r in ipairs(rows) do if r.pressed then anyPressed = true end end
+    if mkey == state.mouseKey and not anyPressed and not state.mouseDown then return end
+    state.mouseKey = mkey
+
     for i, n in ipairs(nav) do
         local entered, released = poll(n)
         if entered then events.hoverNav = i end
@@ -823,11 +860,16 @@ end
 
 function UI.setScale() applyScale() end
 
+-- main.lua tells the UI when the left button goes down so a click without
+-- moving the mouse is still polled.
+function UI.mouseDown(on) state.mouseDown = on end
+
 function UI.destroy()
     if U.valid(widget) then pcall(function() widget:RemoveFromParent() end) end
     widget, tree = nil, nil
     blocked = false
     rows, nav, refs, tweens = {}, {}, {}, {}
+    last = setmetatable({}, { __mode = "k" })
     wheel.offset, wheel.set = 0, 0
     state.contentKey, state.tab, state.open = nil, nil, false
 end

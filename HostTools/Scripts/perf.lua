@@ -26,6 +26,7 @@ local function localPC()
 end
 
 function P.exec(cmd)
+    cvCache = {}
     local pc = localPC()
     local ctx = pc or FindFirstOf("GameInstance")
     if not U.valid(ctx) then return false end
@@ -34,11 +35,15 @@ function P.exec(cmd)
 end
 
 -- Current value as a string, or nil if the game has no such variable.
+local cvCache = {} -- name -> { value, at }; pages read the same variables every redraw
+
 function P.get(name)
+    local c = cvCache[name]
+    if c and U.now() - c.at < 1.0 then return c.value end
     local ok, v = pcall(function() return ksl():GetConsoleVariableStringValue(name) end)
-    if not ok then return nil end
-    local s = U.str(v)
-    if s == "" then return nil end
+    local s = ok and U.str(v) or ""
+    if s == "" then s = nil end
+    cvCache[name] = { value = s, at = U.now() }
     return s
 end
 
