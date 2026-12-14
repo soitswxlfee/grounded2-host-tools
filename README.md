@@ -77,10 +77,11 @@ While the menu is open, the game gets none of your input and you can't be hurt. 
   - *Simulation:* creature size variety, sizzle and chill tests, alternate recipe mode, swimming off, world animation speed, swap nearby plants.
   - *Encounters:* spawn an encounter by name, advance a boss phase, win the active defence point, burgle quests.
   - *Testing:* Wendell follow, knock out your pet, teleport to the host or a named place, catch a fish, break gear, show any tutorial.
-- **Performance:** a live FPS readout and tweaks that don't lower any graphics setting.
+- **Graphics:** a live FPS readout, frame generation, beyond-max graphics and smoothness tweaks.
   - *Frame generation:* DLSS Frame Generation and FSR Frame Generation. The game ships both but its settings menu hides them.
   - *Sharper image:* switch DLSS to the transformer model (the game ships DLSS 310), so you can drop a quality step and keep the same image.
   - *Smoother frames:* animation on all cores, fewer clean-up hitches, a bigger texture pool, grass built in the background, lighter quest-marker scanning.
+  - *Beyond the game's max:* view distance, plant and grass draw distance, grass density, object, creature, Nanite and ground detail, shadow sharpness and distance, light draw distance, global illumination and reflection quality, fog and sky quality, 16x texture filtering, contact shadows and sharpening. An **Ultra+** button sets them all.
   - *Frame pacing:* a frame cap for VRR screens.
   - Tweaks re-apply after every load, and one button puts the game's own values back.
 - **Settings**

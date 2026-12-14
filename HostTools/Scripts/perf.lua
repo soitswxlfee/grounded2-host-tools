@@ -120,6 +120,64 @@ P.TWEAKS = {
       cvars = { ["hud.MarkerTagActorsPerUpdate"] = 600 },
       note = "Quest markers that point at the nearest of something check 4,000 actors per update by default. 600 does the same job over a few more frames." },
 
+    -- Beyond the game's own maximum (these cost frames) -------------------
+    { id = "viewdist", group = "beyond", kind = "choice", label = "View distance", cvar = "r.ViewDistanceScale",
+      choices = { { "Game setting", nil }, { "x1.5", 1.5 }, { "x2", 2 }, { "x3", 3 } },
+      note = "How far away objects and creatures stay drawn." },
+    { id = "foliagedist", group = "beyond", kind = "choice", label = "Plant and grass draw distance",
+      cvarList = { "foliage.LODDistanceScale", "grass.CullDistanceScale" },
+      choices = { { "Game setting", nil }, { "x1.5", 1.5 }, { "x2", 2 }, { "x3", 3 } },
+      note = "Pushes plant detail and grass out further, so the yard doesn't pop in as you walk." },
+    { id = "grass", group = "beyond", kind = "choice", label = "Grass density", cvar = "grass.densityScale",
+      choices = { { "Game setting", nil }, { "x1.25", 1.25 }, { "x1.5", 1.5 }, { "x2", 2 } },
+      note = "Thicker grass. In a game set in a lawn, this is one of the biggest visual changes." },
+    { id = "meshdetail", group = "beyond", kind = "choice", label = "Object detail at distance", cvar = "r.StaticMeshLODDistanceScale",
+      choices = { { "Game setting", nil }, { "High", 0.75 }, { "Very high", 0.5 }, { "Maximum", 0.25 } },
+      note = "Keeps the detailed version of rocks, plants and props further away." },
+    { id = "creaturedetail", group = "beyond", kind = "choice", label = "Creature detail", cvar = "r.SkeletalMeshLODBias",
+      choices = { { "Game setting", nil }, { "+1", -1 }, { "Maximum", -2 } },
+      note = "Uses more detailed creature and character models." },
+    { id = "nanite", group = "beyond", kind = "choice", label = "Nanite detail", cvar = "r.Nanite.MaxPixelsPerEdge",
+      choices = { { "Game setting", nil }, { "Sharper", 0.75 }, { "Maximum", 0.5 } },
+      note = "Finer geometry on Nanite meshes." },
+    { id = "landscape", group = "beyond", kind = "choice", label = "Ground detail", cvar = "r.LandscapeLODDistributionScale",
+      choices = { { "Game setting", nil }, { "x2", 2 }, { "x3", 3 } },
+      note = "Keeps the ground surface detailed further out." },
+    { id = "shadowres", group = "beyond", kind = "choice", label = "Shadow sharpness",
+      cvarList = { "r.Shadow.Virtual.ResolutionLodBiasDirectional", "r.Shadow.Virtual.ResolutionLodBiasLocal" },
+      choices = { { "Game setting", nil }, { "Sharper", -0.5 }, { "Very sharp", -1 }, { "Maximum", -1.5 } },
+      note = "Higher resolution shadows from the sun and lamps." },
+    { id = "shadowdist", group = "beyond", kind = "choice", label = "Shadow distance", cvar = "r.Shadow.DistanceScale",
+      choices = { { "Game setting", nil }, { "x1.5", 1.5 }, { "x2", 2 } },
+      note = "Shadows drawn further away." },
+    { id = "lights", group = "beyond", kind = "choice", label = "Light draw distance", cvar = "r.LightMaxDrawDistanceScale",
+      choices = { { "Game setting", nil }, { "x2", 2 }, { "x4", 4 } },
+      note = "Lamps, fireflies and glowing things light the world from further away." },
+    { id = "giquality", group = "beyond", kind = "choice", label = "Global illumination quality",
+      cvar = "r.Lumen.ScreenProbeGather.DownsampleFactor",
+      choices = { { "Game setting", nil }, { "High", 12 }, { "Very high", 8 } },
+      note = "Denser bounce lighting. Turn on global illumination in the game's settings first, or this does nothing." },
+    { id = "reflections", group = "beyond", kind = "choice", label = "Reflection resolution",
+      cvar = "r.Lumen.Reflections.DownsampleFactor",
+      choices = { { "Game setting", nil }, { "Full", 1 } },
+      note = "Full-resolution reflections on water and shiny surfaces. Needs global illumination on." },
+    { id = "fog", group = "beyond", kind = "choice", label = "Fog and light shaft detail",
+      cvarList = { "r.VolumetricFog.GridPixelSize" },
+      choices = { { "Game setting", nil }, { "High", 6 }, { "Maximum", 4 } },
+      note = "Smoother volumetric fog and light shafts, without the blocky edges." },
+    { id = "sky", group = "beyond", kind = "choice", label = "Sky quality", cvar = "r.SkyAtmosphere.SampleCountMax",
+      choices = { { "Game setting", nil }, { "High", 32 }, { "Maximum", 64 } },
+      note = "Smoother sky and sunset colours." },
+    { id = "aniso", group = "beyond", kind = "choice", label = "Texture filtering", cvar = "r.MaxAnisotropy",
+      choices = { { "Game setting", nil }, { "16x", 16 } },
+      note = "Keeps ground textures sharp at an angle. Almost free on your card." },
+    { id = "contact", group = "beyond", kind = "choice", label = "Contact shadows", cvar = "r.ContactShadows",
+      choices = { { "Game setting", nil }, { "On", 1 } },
+      note = "Small shadows where things touch the ground." },
+    { id = "sharpen", group = "beyond", kind = "choice", label = "Sharpening", cvar = "r.Tonemapper.Sharpen",
+      choices = { { "Game setting", nil }, { "Light", 0.4 }, { "Medium", 0.8 }, { "Strong", 1.2 } },
+      note = "Counters the softness of upscaling." },
+
     -- Frame pacing ----------------------------------------------------------
     { id = "fpscap", group = "pace", kind = "choice", label = "Frame cap",
       cvar = "t.MaxFPS",
@@ -132,6 +190,7 @@ P.GROUPS = {
     { id = "frame", label = "Frame generation (hidden by the game)" },
     { id = "image", label = "Sharper image at the same FPS" },
     { id = "cpu", label = "Smoother frames (no visual change)" },
+    { id = "beyond", label = "Beyond the game's max (costs FPS)" },
     { id = "pace", label = "Frame pacing" },
 }
 
@@ -152,7 +211,12 @@ end
 
 -- Does the running game have every variable this tweak needs?
 function P.available(t)
-    if t.kind == "choice" then return P.get(t.cvar) ~= nil end
+    if t.kind == "choice" then
+        for _, name in ipairs(t.cvarList or { t.cvar }) do
+            if P.get(name) == nil then return false end
+        end
+        return true
+    end
     for name in pairs(t.cvars) do
         if P.get(name) == nil then return false end
     end
@@ -166,7 +230,9 @@ local function applySwitch(t, on)
 end
 
 local function applyChoice(t, value)
-    if value == nil then P.restore(t.cvar) else P.set(t.cvar, value) end
+    for _, name in ipairs(t.cvarList or { t.cvar }) do
+        if value == nil then P.restore(name) else P.set(name, value) end
+    end
 end
 
 function P.isOn(t) return saved()[t.id] == true end
@@ -224,6 +290,23 @@ function P.applyRecommended()
     end
     S.save()
     return true, "Recommended tweaks on"
+end
+
+-- "Ultra+": a strong set of beyond-max values that a 40-series card handles
+-- with frame generation on.
+P.ULTRA_PLUS = { viewdist = 2, foliagedist = 2, grass = 1.25, meshdetail = 0.5, creaturedetail = -1,
+    nanite = 0.75, landscape = 2, shadowres = -1, shadowdist = 1.5, lights = 2, giquality = 12, fog = 6,
+    sky = 32, aniso = 16, contact = 1, sharpen = 0.4, reflections = 1 }
+
+function P.applyUltraPlus()
+    local p = saved()
+    local n = 0
+    for id, v in pairs(P.ULTRA_PLUS) do
+        local t = P.byId(id)
+        if t and P.available(t) then applyChoice(t, v); p[id] = v; n = n + 1 end
+    end
+    S.save()
+    return true, string.format("Ultra+ on (%d settings)", n)
 end
 
 function P.restoreAll()

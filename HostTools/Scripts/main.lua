@@ -11,7 +11,7 @@ local UI = require("ui")
 local P = require("perf")
 local A = require("assets")
 
-local VERSION = "1.5.3"
+local VERSION = "1.6.0"
 
 ------------------------------------------------------------------------
 -- State
@@ -1183,7 +1183,10 @@ function Pages.perf()
         H("Now"),
         info("Frame rate", fps and string.format("%d FPS", math.floor(fps + 0.5)) or "measuring"),
         info("DLSS Frame Generation", P.frameGenStatus()),
-        act("Turn on everything recommended", function() return P.applyRecommended() end, { verb = "APPLY" }),
+        act("Turn on everything recommended", function() return P.applyRecommended() end, { verb = "APPLY",
+            note = "Frame pacing and smoothness tweaks that don't change how the game looks." }),
+        act("Ultra+ graphics", function() return P.applyUltraPlus() end, { verb = "APPLY",
+            note = "Pushes view distance, grass, shadows, detail, lighting and fog past the game's own maximum. Costs FPS: pair it with frame generation." }),
         act("Put the game's own settings back", function() return P.restoreAll() end, { verb = "RESTORE" }),
         { kind = "toggle", label = "Apply my tweaks every time the game loads", get = function() return S.get("perfAuto") ~= false end,
             set = function(v) S.set("perfAuto", v); return true, v and "Tweaks will apply on load" or "Tweaks won't apply on load" end },
@@ -1211,7 +1214,7 @@ function Pages.perf()
             end
         end
     end
-    return { title = "Performance", crumb = "None of these lower a graphics setting. The FPS shown is real frames only, not generated ones.", items = items }
+    return { title = "Graphics and performance", crumb = "Frame generation, beyond-max graphics and smoothness tweaks. None of the smoothness tweaks lower a graphics setting. The FPS shown is real frames only, not generated ones.", items = items }
 end
 
 -- Settings -------------------------------------------------------------
@@ -1429,7 +1432,7 @@ TABS = {
     { name = "Quests", icon = "quests", page = Pages.quests },
     { name = "Unlocks", icon = "unlocks", page = Pages.unlocks },
     { name = "Dev", icon = "dev", page = Pages.dev },
-    { name = "Performance", icon = "perf", page = Pages.perf },
+    { name = "Graphics", icon = "perf", page = Pages.perf },
     { name = "Settings", icon = "settings", page = Pages.settings },
 }
 
