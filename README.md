@@ -7,7 +7,7 @@ HIVEMIND is a premium in-game host menu for Grounded 2. It's a [UE4SS](https://g
 ## Install
 
 1. Install **UE4SS v4.0.0 or newer** into `Grounded2\Augusta\Binaries\Win64`. `dwmapi.dll` goes next to the game exe, and the `ue4ss` folder goes beside it.
-2. Run `install.ps1`, or copy the `HostTools` folder (with `Scripts` and `Assets`) into `Win64\ue4ss\Mods\` and add `HostTools : 1` to `mods.txt`, above the `Keybinds` line.
+2. Run `install.ps1`. It installs both mods (`HostTools` for HIVEMIND and `HivemindGraphics`), copies the shared scripts into HIVEMIND Graphics and enables both in `mods.txt`.
 3. Keep the bundled `CheatManagerEnablerMod` enabled.
 
 ## Controls
@@ -77,7 +77,17 @@ While the menu is open, the game gets none of your input and you can't be hurt. 
   - *Simulation:* creature size variety, sizzle and chill tests, alternate recipe mode, swimming off, world animation speed, swap nearby plants.
   - *Encounters:* spawn an encounter by name, advance a boss phase, win the active defence point, burgle quests.
   - *Testing:* Wendell follow, knock out your pet, teleport to the host or a named place, catch a fish, break gear, show any tutorial.
-- **Graphics:** a live FPS readout, frame generation, beyond-max graphics and smoothness tweaks.
+- **Settings**
+  - *Appearance:* 5 accent colours, menu size, animations on/off.
+  - *Player ESP:* names, distance and a health bar through walls.
+  - *Shortcuts:* 16 rebindable hotkeys and saved profiles.
+  - Remember your switches after a restart.
+
+## HIVEMIND Graphics (F8)
+
+A separate UE4SS mod in `HivemindGraphics/`, loaded on its own with its own settings file. Its panel docks on the right. Only one of the two menus is open at a time.
+
+Sections: Overview (live FPS, frame generation and ray tracing status, one-click Ultra+, smoothness tweaks, restore), Upscaling, Ultra+, Ray tracing, Smoothness, Pacing and Settings.
   - *Frame generation:* DLSS Frame Generation and FSR Frame Generation. The game ships both but its settings menu hides them.
   - *Sharper image:* switch DLSS to the transformer model (the game ships DLSS 310), so you can drop a quality step and keep the same image.
   - *Smoother frames:* animation on all cores, fewer clean-up hitches, a bigger texture pool, grass built in the background, lighter quest-marker scanning.
@@ -85,11 +95,8 @@ While the menu is open, the game gets none of your input and you can't be hurt. 
   - *Hardware ray tracing:* RT global illumination, RT reflections with hit lighting, RT shadows. Only unlocked when the game started with ray tracing support; the tab shows whether it did.
   - *Frame pacing:* a frame cap for VRR screens.
   - Tweaks re-apply after every load, and one button puts the game's own values back.
-- **Settings**
-  - *Appearance:* 5 accent colours, menu size, animations on/off.
-  - *Player ESP:* names, distance and a health bar through walls.
-  - *Shortcuts:* 16 rebindable hotkeys and saved profiles.
-  - Remember your switches after a restart.
+
+Tweaks saved by HIVEMIND before the split are brought over the first time it loads.
 
 Item, buff, quest and creature lists are read from the game's own data tables while it runs, so they stay current after game updates. Settings are saved in `HostTools/settings.lua`.
 
