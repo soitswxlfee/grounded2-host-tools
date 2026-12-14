@@ -11,7 +11,7 @@ local UI = require("ui")
 local P = require("perf")
 local A = require("assets")
 
-local VERSION = "1.5.1"
+local VERSION = "1.5.2"
 
 ------------------------------------------------------------------------
 -- State
@@ -1622,7 +1622,7 @@ local function setOpen(on)
         capture = nil
         G.setMenuOpen(false)
         UI.show(false, me())
-        releaseAt = { U.now() + 0.25, U.now() + 0.75, U.now() + 1.5 }
+        releaseAt = { U.now() + 0.25, U.now() + 0.75, U.now() + 1.5, U.now() + 3.0 }
     end
 end
 

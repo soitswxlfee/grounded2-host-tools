@@ -539,7 +539,9 @@ function UI.show(on, pc)
     if not U.valid(widget) and not UI.build(pc) then return end
     state.open = on
     if on then
-        widget:SetVisibility(0)
+        -- SelfHitTestInvisible: the full-screen root never takes the mouse,
+        -- only the panel's own buttons and scroll box do.
+        widget:SetVisibility(4)
         blockInput(pc, true)
         tween("win", 0.2, 0, 1, function(t)
             opacity(refs.frame, t); opacity(refs.shadow, t)
@@ -548,6 +550,8 @@ function UI.show(on, pc)
             applyScale()
         end)
     else
+        -- Stop taking any input straight away, before the fade-out runs.
+        widget:SetVisibility(3)
         blockInput(pc, false)
         tween("win", 0.12, 1, 0, function(t)
             opacity(refs.frame, t); opacity(refs.shadow, t)
