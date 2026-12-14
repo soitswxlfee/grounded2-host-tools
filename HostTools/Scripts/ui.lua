@@ -497,9 +497,17 @@ local function releaseInput(pc)
         pcall(function() pc:SetIgnoreMoveInput(false) end)
     end
     pcall(function() pc:ResetIgnoreInputFlags() end)
-    pcall(function() widgetLib():SetInputMode_GameOnly(pc, true) end)
-    pcall(function() widgetLib():SetFocusToGameViewport() end)
-    pcall(function() pc.bShowMouseCursor = false end)
+    -- Put input back the way it was when the menu opened. On a menu screen
+    -- (title screen, game menus) the game needs its cursor; forcing
+    -- gameplay-only input there left the mouse dead, even in the world after.
+    if state.prevCursor then
+        pcall(function() widgetLib():SetInputMode_GameAndUIEx(pc, nil, 0, false) end)
+        pcall(function() pc.bShowMouseCursor = true end)
+    else
+        pcall(function() widgetLib():SetInputMode_GameOnly(pc, true) end)
+        pcall(function() widgetLib():SetFocusToGameViewport() end)
+        pcall(function() pc.bShowMouseCursor = false end)
+    end
 end
 UI.releaseInput = releaseInput
 
@@ -507,6 +515,11 @@ local blocked = false
 local function blockInput(pc, on)
     if not U.valid(pc) then return end
     if on then
+        if not blocked then
+            -- Remember whether the game was showing its cursor (a menu screen).
+            local ok, cur = pcall(function() return pc.bShowMouseCursor end)
+            state.prevCursor = ok and cur == true
+        end
         focusMenu(pc)
         if not blocked then
             blocked = true

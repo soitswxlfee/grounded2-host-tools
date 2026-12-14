@@ -11,7 +11,7 @@ local UI = require("ui")
 local P = require("perf")
 local A = require("assets")
 
-local VERSION = "1.5.2"
+local VERSION = "1.5.3"
 
 ------------------------------------------------------------------------
 -- State
