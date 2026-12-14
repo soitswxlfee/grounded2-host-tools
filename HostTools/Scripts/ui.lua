@@ -715,14 +715,21 @@ local function rowTween(i, field, target, dur)
 end
 
 local RH = UI.ROW_H + 1 -- row height plus its 1px gap
-local wheel = { offset = 0, set = 0, unit = UI.ROW_H + 1 }
+local wheel = { offset = 0, set = 0, unit = -1 } -- unit set on first sync (also sets the wheel speed)
 
 -- Keeps the ScrollBox in step with what main.lua chose to show. The unit is
 -- a list row, or a row of tiles on grid pages.
 local function syncScrollBox(first, total, visibleMax, unit)
     if not U.valid(refs.scrollBox) then return end
     unit = unit or RH
-    if wheel.unit ~= unit then wheel.unit = unit; wheel.offset = -1 end
+    if wheel.unit ~= unit then
+        wheel.unit = unit
+        wheel.offset = -1
+        -- Slate scrolls 32 px per wheel notch times this multiplier. Make one
+        -- notch exactly 3 list rows, or 1 row of tiles in the item grid.
+        local perNotch = (unit == RH) and 3 * RH or unit
+        pcall(function() refs.scrollBox:SetWheelScrollMultiplier(perNotch / 32.0) end)
+    end
     local RH = unit
     local visible = math.min(visibleMax or UI.ROWS, total)
     local topH = math.max(0, first - 1) * RH
@@ -730,7 +737,8 @@ local function syncScrollBox(first, total, visibleMax, unit)
     if changed(refs.spaceTop, "h", topH) then pcall(function() refs.spaceTop:SetHeightOverride(topH) end) end
     if changed(refs.spaceBot, "h", botH) then pcall(function() refs.spaceBot:SetHeightOverride(botH) end) end
     local want = math.max(0, first - 1) * RH
-    if math.abs(want - wheel.offset) > RH * 0.5 then
+    -- Always snap to whole rows, so nothing is ever drawn half cut off.
+    if math.abs(want - wheel.offset) > 0.5 then
         pcall(function() refs.scrollBox:SetScrollOffset(want) end)
         wheel.offset, wheel.set = want, want
     end
@@ -970,7 +978,7 @@ function UI.step()
     -- Mouse wheel: report which row should now be first.
     if U.valid(refs.scrollBox) then
         local ok, o = pcall(function() return refs.scrollBox:GetScrollOffset() end)
-        if ok and type(o) == "number" and math.abs(o - wheel.offset) > 0.5 then
+        if ok and type(o) == "number" and wheel.unit > 0 and math.abs(o - wheel.offset) > 0.5 then
             wheel.offset = o
             events.scrollFirst = math.floor(o / wheel.unit + 0.5) + 1
         end

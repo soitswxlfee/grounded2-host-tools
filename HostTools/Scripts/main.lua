@@ -11,7 +11,7 @@ local UI = require("ui")
 local P = require("cvar")
 local A = require("assets")
 
-local VERSION = "2.1.1"
+local VERSION = "2.1.2"
 
 ------------------------------------------------------------------------
 -- State
